@@ -1,0 +1,558 @@
+"use strict";
+/* Antarmuka Kalkulator Munaqasyah (ekstensi) — vanilla JS, tanpa server.
+   Semua data di chrome.storage.local lewat KMStore. */
+let S = KM.mergeSettings(null); // settings aktif
+let recaps = [];
+let driveInfo = { spreadsheetId: "", lastSync: "" };
+let view = "kalkulator";
+let editingId = null;
+let notice = "", error = "";
+const $app = document.getElementById("app");
+const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const raw = (n) => (n == null || n === "" ? "" : String(n).replace(".", ","));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// ---- form state (angka disimpan sebagai teks agar "81,66" bisa diketik) ----
+// Status Kelulusan: nilai tersimpan tetap satu teks (payload.statusManual).
+// Di formulir ia dipecah jadi pilihan dropdown (statusSelect) dan isian
+// tulis sendiri (statusCustom) yang muncul bila "lainnya" dipilih.
+function statusOptions() { return Array.isArray(S.graduationStatuses) && S.graduationStatuses.length ? S.graduationStatuses : KM.DEFAULT_GRADUATION_STATUSES; }
+function statusSelectOf(v) { const t = String(v || "").trim(); if (!t) return ""; return statusOptions().includes(t) ? t : "lainnya"; }
+function statusCustomOf(v) { const t = String(v || "").trim(); if (!t || statusOptions().includes(t)) return ""; return t; }
+function payloadToForm(p) {
+  let shared = p.comprehensiveScore != null ? p.comprehensiveScore : null;
+  if (shared == null) { const ci = KM.comprehensiveIndex(S); if (ci >= 0) for (const e of p.examiners) { if (e.scores[ci] != null) { shared = e.scores[ci]; break; } } }
+  const sem = p.semester != null ? p.semester : null;
+  const isPreset = sem != null && KM.SEMESTER_PRESETS.includes(sem);
+  const ayOpts = KM.academicYearOptions();
+  const ay = p.academicYear || "";
+  return {
+    studentName: p.studentName || "", nim: p.nim || "", thesisTitle: p.thesisTitle || "",
+    examDate: p.examDate || "", examTime: p.examTime || "", place: p.place || "",
+    studyProgram: p.studyProgram || "",
+    semesterSelect: sem == null ? "" : isPreset ? String(sem) : "lainnya",
+    semesterCustom: sem == null || isPreset ? "" : String(sem),
+    semesterParity: p.semesterParity || "",
+    academicYearSelect: ay === "" ? "" : ayOpts.includes(ay) ? ay : "lainnya",
+    academicYearCustom: ay !== "" && !ayOpts.includes(ay) ? ay : "",
+    teamKetua: (p.team && p.team.ketua) || (p.examiners.find((e) => e.role === "Ketua Sidang") || {}).name || "",
+    teamSekretaris: (p.team && p.team.sekretaris) || "", teamPelaksana: (p.team && p.team.pelaksana) || "",
+    jnts: raw(p.jnts), jskss: raw(p.jskss), thesisCredits: raw(p.thesisCredits),
+    comprehensiveScore: raw(shared),
+    examiners: p.examiners.map((e) => ({ role: e.role, name: e.name || "", present: e.present !== false, mode: e.mode || "components", scores: (e.scores || []).map(raw), directTotal: raw(e.directTotal) })),
+    yudisium: p.yudisium || "",
+    yudSemesters: raw(p.yudisiumCheck ? p.yudisiumCheck.semesters : null),
+    yudEverPnSa: !p.yudisiumCheck || p.yudisiumCheck.everPnSa == null ? "" : p.yudisiumCheck.everPnSa ? "pernah" : "tidak",
+    yudLanguages: !p.yudisiumCheck || p.yudisiumCheck.languages == null ? "" : p.yudisiumCheck.languages >= 2 ? "2" : String(p.yudisiumCheck.languages),
+    yudHasE: !p.yudisiumCheck || p.yudisiumCheck.hasE == null ? "" : p.yudisiumCheck.hasE ? "ada" : "tidak",
+    yudDPercent: raw(p.yudisiumCheck ? p.yudisiumCheck.dPercent : null),
+    yudMkWajibOk: !p.yudisiumCheck || p.yudisiumCheck.mkWajibOk == null ? "" : p.yudisiumCheck.mkWajibOk ? "ya" : "tidak",
+    yudOverrideReason: p.yudisiumOverrideReason || "",
+    statusSelect: statusSelectOf(p.statusManual || ""),
+    statusCustom: statusCustomOf(p.statusManual || ""),
+  };
+}
+function formToPayload(f) {
+  const shared = KM.parseNum(f.comprehensiveScore);
+  const ci = KM.comprehensiveIndex(S);
+  const custom = KM.parseNum(f.semesterCustom);
+  const semester = f.semesterSelect === "lainnya" ? (custom == null || custom < 1 ? null : Math.trunc(custom)) : f.semesterSelect === "" ? null : Number(f.semesterSelect);
+  return {
+    studentName: f.studentName.trim(), nim: f.nim.trim(), thesisTitle: f.thesisTitle.trim(),
+    examDate: f.examDate, examTime: f.examTime.trim(), place: f.place.trim(),
+    studyProgram: f.studyProgram.trim(), semester, semesterParity: f.semesterParity,
+    academicYear: f.academicYearSelect === "lainnya" ? f.academicYearCustom.trim() : f.academicYearSelect,
+    team: { ketua: f.teamKetua.trim(), sekretaris: f.teamSekretaris.trim(), pelaksana: f.teamPelaksana.trim() },
+    jnts: KM.parseNum(f.jnts), jskss: KM.parseNum(f.jskss), thesisCredits: KM.parseNum(f.thesisCredits),
+    comprehensiveScore: shared,
+    examiners: f.examiners.map((e) => ({ role: e.role, name: e.name.trim(), present: e.present, mode: e.mode, scores: e.scores.map((s, i) => (i === ci && shared != null ? shared : KM.parseNum(s))), directTotal: KM.parseNum(e.directTotal) })),
+    yudisium: f.yudisium.trim(),
+    yudisiumCheck: { semesters: KM.parseNum(f.yudSemesters), everPnSa: f.yudEverPnSa === "" ? null : f.yudEverPnSa === "pernah", languages: f.yudLanguages === "" ? null : Number(f.yudLanguages), hasE: f.yudHasE === "" ? null : f.yudHasE === "ada", dPercent: KM.parseNum(f.yudDPercent), mkWajibOk: f.yudMkWajibOk === "" ? null : f.yudMkWajibOk === "ya" },
+    yudisiumOverrideReason: f.yudOverrideReason.trim(),
+    statusManual: f.statusSelect === "lainnya" ? f.statusCustom.trim() : (f.statusSelect || ""),
+  };
+}
+let F = payloadToForm(KM.emptyPayload(KM.DEFAULT_SETTINGS));
+function syncExaminerNames() {
+  // Nama Ketua Sidang mengikuti Ketua Penguji; nama blangko lain mengikuti Tim.
+  const kIdx = F.examiners.findIndex((e) => e.role === "Ketua Sidang");
+  if (kIdx >= 0) F.examiners[kIdx].name = F.teamKetua;
+}
+function currentComputed() { syncExaminerNames(); return KM.computeRecap(formToPayload(F), S); }
+function stableStringify(v) {
+  if (v == null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map(stableStringify).join(",") + "]";
+  return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + stableStringify(v[k])).join(",") + "}";
+}
+function formIsDirty() {
+  // True bila formulir berisi isian (termasuk contoh yang dimuat) yang belum disimpan.
+  try { syncExaminerNames(); return stableStringify(formToPayload(F)) !== stableStringify(KM.emptyPayload(S)); }
+  catch { return true; }
+}
+function semesterNumber() {
+  if (F.semesterSelect === "lainnya") { const v = KM.parseNum(F.semesterCustom); return v == null ? null : Math.trunc(v); }
+  return F.semesterSelect === "" ? null : Number(F.semesterSelect);
+}
+
+// ---- render: Kalkulator ----
+function field(label, inner, hint) { return `<div><label class="lbl">${esc(label)}</label>${inner}${hint ? `<p class="dim small" style="margin:4px 0 0">${hint}</p>` : ""}</div>`; }
+function inp(id, val, extra = "") { return `<input class="inp" id="${id}" value="${esc(val)}" ${extra}>`; }
+function teamField(id, label, val, listId, listNoun) {
+  const list = listId === "daftar-tendik" ? S.tendikList : S.lecturers;
+  const known = val.trim() !== "" && list.some((n) => n.toLowerCase() === val.trim().toLowerCase());
+  return field(label, inp(id, val, `list="${listId}" autocomplete="off"`) + (!known && val.trim() ? `<button type="button" class="btn small save-name" data-save-name="${esc(val.trim())}" data-list="${listId}">Simpan ke ${esc(listNoun)}</button>` : ""));
+}
+function teamExaminerField(idx, id, label, val) {
+  // Kolom nama penguji pemberi nilai + set kehadiran tepat di sampingnya.
+  // Kehadiran hanya diset di sini; blangko nilai di bawah mengikutinya otomatis.
+  const e = F.examiners[idx];
+  const known = val.trim() !== "" && S.lecturers.some((n) => n.toLowerCase() === val.trim().toLowerCase());
+  const toggle = `<div class="seg team-pres" role="group" aria-label="Kehadiran ${esc(label)}"><button type="button" data-pres-top="${idx}" data-v="1" class="${e.present ? "on" : ""}">Hadir</button><button type="button" data-pres-top="${idx}" data-v="0" class="${!e.present ? "on" : ""}">Tidak hadir</button></div>`;
+  const status = e.present
+    ? `<p class="dim small" style="margin:4px 0 0">Hadir — blangko nilainya di bawah siap diisi.</p>`
+    : `<p class="dim small" style="margin:4px 0 0">Tidak hadir — blangko nilainya di bawah tertutup dan tidak ikut dihitung.</p>`;
+  return field(label, `<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:130px">${inp(id, val, 'list="daftar-dosen" autocomplete="off"')}</div>${toggle}</div>` + status + (!known && val.trim() ? `<button type="button" class="btn small save-name" data-save-name="${esc(val.trim())}" data-list="daftar-dosen">Simpan ke Daftar Dosen</button>` : ""));
+}
+function renderKalkulator() {
+  const c = currentComputed();
+  const ci = KM.comprehensiveIndex(S);
+  const comp = ci >= 0 ? S.components[ci] : null;
+  const compVal = KM.parseNum(F.comprehensiveScore);
+  const compRes = compVal != null && comp ? (compVal * comp.weight) / 100 : null;
+  const wTotal = S.components.reduce((a, x) => a + x.weight, 0);
+  const prodiOpts = [...S.studyPrograms]; if (F.studyProgram && !prodiOpts.includes(F.studyProgram)) prodiOpts.push(F.studyProgram);
+  const semNum = semesterNumber();
+  const sug = c.yudisiumSuggestion;
+  const presentNow = F.examiners.filter((e) => e.present).length;
+  const absentNow = F.examiners.filter((e) => !e.present).map((e) => e.role);
+  $app.innerHTML = `
+  <h1>Hitung nilai munaqasyah</h1>
+  <p class="dim">Isi nilai dari blangko kelima penguji dan data transkrip sementara — nilai skripsi dan IPK terhitung otomatis. Semua bawaan sudah terisi, langsung bisa dipakai.</p>
+  ${Math.abs(wTotal - 100) > 0.001 ? `<p class="warn">Perhatian: total bobot komponen di Pengaturan saat ini ${KM.fmtTrim(wTotal)}%, bukan 100%.</p>` : ""}
+  ${error ? `<p class="warn err" role="alert">${esc(error)}</p>` : ""}${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}
+  <h2>Data mahasiswa</h2>
+  <div class="grid g2">
+    ${field("Nama mahasiswa", inp("f-studentName", F.studentName, 'placeholder="Nama lengkap mahasiswa"'))}
+    ${field("NIM", inp("f-nim", F.nim, 'placeholder="Nomor induk mahasiswa"'))}
+    ${field("Program studi", `<select class="inp" id="f-studyProgram"><option value="">— Pilih program studi —</option>${prodiOpts.map((p) => `<option ${p === F.studyProgram ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`, "Daftar prodi dikelola di Pengaturan.")}
+    <div><label class="lbl">Semester</label>
+      <select class="inp" id="f-semesterSelect"><option value="">— Pilih semester —</option>
+      ${KM.SEMESTER_PRESETS.map((n) => `<option value="${n}" ${F.semesterSelect === String(n) ? "selected" : ""}>${esc(KM.semesterLabel(n))}</option>`).join("")}
+      <option value="lainnya" ${F.semesterSelect === "lainnya" ? "selected" : ""}>Lainnya (tulis sendiri)</option></select>
+      ${F.semesterSelect === "lainnya" ? inp("f-semesterCustom", F.semesterCustom, 'placeholder="Tulis angka semester, misal 16" inputmode="numeric" style="margin-top:8px"') : ""}
+      ${semNum != null ? `<p class="dim small" style="margin:4px 0 0">Semester ${esc(KM.semesterLabel(semNum))}${F.semesterParity ? ` — ${F.semesterParity === "ganjil" ? "Ganjil" : "Genap"}` : ""}</p>` : ""}
+    </div>
+    ${field("Ganjil / Genap", `<select class="inp" id="f-semesterParity"><option value="">— Ikuti pilihan semester —</option><option value="ganjil" ${F.semesterParity === "ganjil" ? "selected" : ""}>Ganjil</option><option value="genap" ${F.semesterParity === "genap" ? "selected" : ""}>Genap</option></select>`, "Terisi otomatis dari semester; tetap bisa diubah sendiri.")}
+    <div><label class="lbl">Tahun akademik</label>
+      <select class="inp" id="f-academicYearSelect"><option value="">— Pilih tahun akademik —</option>
+      ${KM.academicYearOptions().map((y) => `<option ${F.academicYearSelect === y ? "selected" : ""}>${y}</option>`).join("")}
+      <option value="lainnya" ${F.academicYearSelect === "lainnya" ? "selected" : ""}>Lainnya (tulis sendiri)</option></select>
+      ${F.academicYearSelect === "lainnya" ? inp("f-academicYearCustom", F.academicYearCustom, 'placeholder="Misal 2023/2024" style="margin-top:8px"') : ""}
+    </div>
+    ${field("Hari, tanggal sidang", inp("f-examDate", F.examDate, 'type="date"') + (F.examDate ? `<p class="dim small" style="margin:4px 0 0">${esc(KM.formatTanggal(F.examDate))}</p>` : ""))}
+    <div class="grid g2">
+      ${field("Jam", inp("f-examTime", F.examTime, 'placeholder="08:30 - 09:45 WIB"'))}
+      ${field("Tempat", inp("f-place", F.place, 'placeholder="Muaro Jambi"'))}
+    </div>
+    <div style="grid-column:1/-1">${field("Judul skripsi", `<textarea class="inp" id="f-thesisTitle" rows="2" placeholder="Judul skripsi yang diujikan">${esc(F.thesisTitle)}</textarea>`)}</div>
+  </div>
+  <h2>Tim Penguji</h2>
+  <p class="dim">Set nama tim dan kehadiran sekali di sini — blangko nilai di bawah otomatis mengikuti: penguji yang hadir blangkonya langsung siap diisi, yang tidak hadir blangkonya tertutup dan tidak ikut dihitung. Ketik beberapa huruf, saran nama muncul: dosen untuk Ketua/Penguji/Pembimbing, tendik untuk Sekretaris dan Pelaksana. Sekretaris dan Pelaksana tidak memberi nilai, jadi tidak ada set kehadiran untuk mereka.</p>
+  <p class="notice" role="status">Kehadiran penguji pemberi nilai: <strong>${presentNow} dari ${F.examiners.length} hadir</strong>${absentNow.length ? ` — tidak hadir: ${esc(absentNow.join(", "))}` : ""}</p>
+  <div class="grid g2">
+    ${teamExaminerField(0, "f-teamKetua", "Ketua Penguji", F.teamKetua)}
+    ${teamField("f-teamSekretaris", "Sekretaris (tidak memberi nilai)", F.teamSekretaris, "daftar-tendik", "Daftar Tendik")}
+    ${F.examiners.filter((e) => e.role !== "Ketua Sidang").map((e) => teamExaminerField(F.examiners.indexOf(e), "f-exname-" + F.examiners.indexOf(e), e.role, e.name)).join("")}
+    ${teamField("f-teamPelaksana", "Pelaksana (tidak memberi nilai)", F.teamPelaksana, "daftar-tendik", "Daftar Tendik")}
+  </div>
+  <h2>Transkrip nilai sementara</h2>
+  <div class="grid g2">
+    ${field("JNTS (Jumlah Nilai Teori Sementara)", inp("f-jnts", F.jnts, 'inputmode="decimal" placeholder="Contoh: 526"'))}
+    ${field("JSKSS (Jumlah SKS Sementara)", inp("f-jskss", F.jskss, 'inputmode="decimal" placeholder="Contoh: 140"'))}
+    ${field("SKS tugas akhir (skripsi)", inp("f-thesisCredits", F.thesisCredits, 'inputmode="decimal"'), `Bawaan dari Pengaturan: ${KM.fmtTrim(S.thesisCredits)} SKS.${c.provisionalIpk != null ? ` IPK sementara: ${KM.fmt(c.provisionalIpk, S.ipkDecimals)}.` : ""}`)}
+  </div>
+  ${comp ? `<div class="card"><h3 style="margin-top:0">Nilai Komprehensif — diisi satu kali</h3>
+    <p class="dim">Nilai ini sama di semua blangko, cukup dientri di sini. Otomatis dipakai pada baris Komprehensif (bobot ${KM.fmtTrim(comp.weight)}%) di kelima blangko.</p>
+    <div class="row"><div style="width:180px">${field("Nilai Komprehensif", inp("f-comprehensiveScore", F.comprehensiveScore, 'inputmode="decimal" placeholder="Contoh: 81,66"'))}</div>
+    <p class="dim">Hasil tertimbang di tiap blangko: <strong class="tnum">${KM.fmtTrim(compRes)}</strong>${compVal != null ? ` (${KM.fmtTrim(compVal)} × ${KM.fmtTrim(comp.weight)}%)` : ""}</p></div></div>` : ""}
+  <h2>Blangko tim penguji</h2>
+  <p class="dim">Kehadiran diatur di bagian Tim Penguji di atas dan blangko ini mengikutinya otomatis. Penguji yang tidak hadir blangkonya tertutup dan tidak ikut dihitung — bukan dihitung nol.</p>
+  <div class="grid g2">${F.examiners.map((e, idx) => examinerCard(e, idx, c.examiners[idx], ci)).join("")}</div>
+  ${renderHasil(c, sug)}
+  <div class="row" style="margin-top:16px">
+    <button type="button" class="btn primary" id="btn-save">Simpan rekap</button>
+    <button type="button" class="btn" id="btn-copy">Salin ringkasan</button>
+    <button type="button" class="btn" id="btn-example">Muat contoh terverifikasi</button>
+    <button type="button" class="btn danger" id="btn-reset">Reset / Bersihkan</button>
+  </div>
+  <p class="dim small" style="margin:6px 0 0">Reset / Bersihkan membatalkan contoh yang dimuat dan mengosongkan seluruh formulir kembali ke keadaan awal. Bila ada isian yang belum disimpan, tombol meminta satu ketuk lagi sebagai konfirmasi sebelum membersihkan.</p>
+  <div id="copybox"></div>`;
+  bindKalkulator();
+}
+function examinerCard(e, idx, res, ci) {
+  const name = e.role === "Ketua Sidang" ? F.teamKetua : e.name;
+  return `<div class="card${e.present ? "" : " absent"}">
+    <div class="exam-head"><div><strong>${esc(e.role)}</strong><div class="dim small">${esc(name || "Nama belum diset di Tim Penguji")}</div></div>
+    <span class="pres-badge ${e.present ? "on" : "off"}">${e.present ? "Hadir" : "Tidak hadir"}</span></div>
+    ${e.present ? `<div class="seg" style="margin-top:10px"><button type="button" data-mode="${idx}" data-v="components" class="${e.mode === "components" ? "on" : ""}">Per komponen</button><button type="button" data-mode="${idx}" data-v="total" class="${e.mode === "total" ? "on" : ""}">Jumlah langsung</button></div>
+    ${e.mode === "total" ? `<div style="margin-top:10px;max-width:200px">${field("Jumlah blangko", inp("ex-total-" + idx, e.directTotal, 'inputmode="decimal"'))}</div>`
+      : `<table class="tbl" style="margin-top:8px">${S.components.map((comp, i) => {
+          const line = res ? res.lines[i] : null;
+          if (i === ci) return `<tr><td>${esc(comp.name)}<div class="dim small">Bobot ${KM.fmtTrim(comp.weight)}% · Sama untuk semua penguji</div></td><td class="tnum">${KM.fmtTrim(line ? line.score : null)}</td><td class="tnum">${KM.fmtTrim(line ? line.result : null)}</td></tr>`;
+          return `<tr><td>${esc(comp.name)}<div class="dim small">Bobot ${KM.fmtTrim(comp.weight)}%</div></td><td style="width:96px"><input class="inp tnum" data-score="${idx}:${i}" value="${esc(e.scores[i] || "")}" inputmode="decimal" aria-label="${esc(comp.name)} ${esc(e.role)}"></td><td class="tnum" style="width:70px">${KM.fmtTrim(line ? line.result : null)}</td></tr>`;
+        }).join("")}</table>`}
+    <p style="margin:10px 0 0">Jumlah blangko: <strong class="tnum big" style="font-size:24px">${KM.fmt(res ? res.total : null, S.scoreDecimals)}</strong>
+    ${res && KM.rawNote(res.totalRaw, res.total) ? `<span class="dim small">sebelum dibulatkan: ${KM.rawNote(res.totalRaw, res.total)}</span>` : ""}</p>`
+    : `<p class="dim" style="margin:10px 0 0">Tidak hadir — blangko tertutup dan tidak ikut dihitung. Bila ternyata hadir, ubah kehadirannya di bagian <strong>Tim Penguji</strong> di atas; blangko ini langsung terbuka dan siap diisi.</p>`}
+  </div>`;
+}
+
+function renderHasil(c, sug) {
+  const p = formToPayload(F);
+  const statusOpts = [...statusOptions()];
+  if (F.statusSelect && F.statusSelect !== "lainnya" && !statusOpts.includes(F.statusSelect)) statusOpts.push(F.statusSelect);
+  const statusCustomKnown = F.statusCustom.trim() !== "" && statusOpts.some((n) => n.toLowerCase() === F.statusCustom.trim().toLowerCase());
+  const row = (l, v) => `<tr><td class="dim">${esc(l)}</td><td class="tnum" style="text-align:right"><strong>${esc(v)}</strong></td></tr>`;
+  return `<div class="card"><h3 style="margin-top:0">Hasil perhitungan</h3>
+  <div class="grid g2">
+    <div><p class="dim small" style="margin:0">Nilai skripsi</p><p class="big tnum">${KM.fmt(c.thesisScore, S.scoreDecimals)}${c.letter ? ` <span class="gold" style="font-size:28px">${esc(c.letter)}</span>` : ""}</p>
+    ${KM.rawNote(c.thesisScoreRaw, c.thesisScore) ? `<p class="dim small">Sebelum dibulatkan: ${KM.rawNote(c.thesisScoreRaw, c.thesisScore)}</p>` : ""}
+    <p class="dim small">${c.presentCount} dari ${c.examinerCount} penguji hadir${c.absentRoles.length ? ` — tidak hadir: ${esc(c.absentRoles.join(", "))}` : ""}</p></div>
+    <div><p class="dim small" style="margin:0">IPK akhir</p><p class="big tnum gold">${KM.fmt(c.ipk, S.ipkDecimals)}</p>
+    ${KM.rawNote(c.ipkRaw, c.ipk) ? `<p class="dim small">Sebelum dibulatkan: ${KM.rawNote(c.ipkRaw, c.ipk)}</p>` : ""}
+    <p class="dim small">IPK sementara: ${KM.fmt(c.provisionalIpk, S.ipkDecimals)}</p></div>
+  </div>
+  <table class="tbl" style="margin-top:10px">
+    ${row(`Jumlah nilai ${c.presentCount} penguji hadir`, KM.fmt(c.totalSum, S.scoreDecimals))}
+    ${row(`Nilai skripsi (${KM.fmt(c.totalSum, S.scoreDecimals)} ÷ ${c.presentCount})`, `${KM.fmt(c.thesisScore, S.scoreDecimals)}${c.letter ? ` — huruf ${c.letter}, mutu ${KM.fmtTrim(c.mutu)}` : ""}`)}
+    ${row(`Bobot nilai skripsi (${KM.fmtTrim(c.mutu)} × ${KM.fmtTrim(p.thesisCredits != null ? p.thesisCredits : S.thesisCredits)} SKS)`, KM.fmtTrim(c.thesisWeight))}
+    ${row(`Nilai teori akhir (${KM.fmtTrim(p.jnts)} + ${KM.fmtTrim(c.thesisWeight)})`, KM.fmtTrim(c.finalTheory))}
+    ${row(`SKS akhir (${KM.fmtTrim(p.jskss)} + ${KM.fmtTrim(p.thesisCredits != null ? p.thesisCredits : S.thesisCredits)})`, KM.fmtTrim(c.finalCredits))}
+    ${row("IPK akhir", KM.fmt(c.ipk, S.ipkDecimals))}
+    ${row("Status kelulusan (dipilih sekretaris)", p.statusManual || "— belum dipilih —")}
+  </table>
+  <h3>Yudisium terbantu</h3>
+  <p class="dim">Predikat disarankan dari rentang IPK, lalu syaratnya diperiksa satu per satu. Saran ini bukan keputusan otomatis — predikat akhir tetap ditetapkan sekretaris.</p>
+  <div class="grid g2">
+    ${field("Jumlah semester ditempuh", inp("f-yudSemesters", F.yudSemesters, 'inputmode="numeric" placeholder="Contoh: 8"'))}
+    ${field("Pernah PN / SA?", `<select class="inp" id="f-yudEverPnSa"><option value="">Belum diperiksa</option><option value="tidak" ${F.yudEverPnSa === "tidak" ? "selected" : ""}>Tidak pernah</option><option value="pernah" ${F.yudEverPnSa === "pernah" ? "selected" : ""}>Pernah</option></select>`)}
+    ${field("Bahasa asing dikuasai aktif", `<select class="inp" id="f-yudLanguages"><option value="">Belum diperiksa</option><option value="0" ${F.yudLanguages === "0" ? "selected" : ""}>Tidak ada</option><option value="1" ${F.yudLanguages === "1" ? "selected" : ""}>1 bahasa</option><option value="2" ${F.yudLanguages === "2" ? "selected" : ""}>2 bahasa atau lebih</option></select>`)}
+    ${field("Ada nilai E di transkrip?", `<select class="inp" id="f-yudHasE"><option value="">Belum diperiksa</option><option value="tidak" ${F.yudHasE === "tidak" ? "selected" : ""}>Tidak ada</option><option value="ada" ${F.yudHasE === "ada" ? "selected" : ""}>Ada</option></select>`)}
+    ${field("SKS bernilai D (% dari total SKS)", inp("f-yudDPercent", F.yudDPercent, 'inputmode="decimal" placeholder="Contoh: 4,5"'))}
+    ${field("Nilai MK wajib paling rendah C?", `<select class="inp" id="f-yudMkWajibOk"><option value="">Belum diperiksa</option><option value="ya" ${F.yudMkWajibOk === "ya" ? "selected" : ""}>Ya — agama, Pancasila, kewarganegaraan, bahasa Indonesia, KKN semua ≥ C</option><option value="tidak" ${F.yudMkWajibOk === "tidak" ? "selected" : ""}>Ada yang di bawah C</option></select>`)}
+  </div>
+  <p class="dim small">Total SKS akhir diambil otomatis: <strong class="tnum">${KM.fmtTrim(c.finalCredits)} SKS</strong> — syarat paling sedikit ${KM.fmtTrim(S.yudisiumRules.minCredits)} SKS.</p>
+  ${sug ? `<div class="notice"><p class="dim small" style="margin:0">Saran predikat</p><p style="font-size:24px;font-weight:800;margin:2px 0">${esc(sug.suggested || "—")}</p>
+    ${!sug.complete ? `<p class="small" style="margin:0"><strong>Saran sementara</strong> — sebagian syarat belum diperiksa.</p>` : ""}
+    <ul class="steps">${sug.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    ${sug.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}</div>` : ""}
+  <div class="grid g2" style="margin-top:12px">
+    <div><label class="lbl">Predikat yudisium akhir</label><div class="row"><input class="inp" id="f-yudisium" list="yudisium-options" value="${esc(F.yudisium)}" placeholder="Pilih atau tulis predikat akhir" style="flex:1"><button type="button" class="btn" id="btn-use-sug" ${sug && sug.suggested ? "" : "disabled"}>Pakai saran</button></div></div>
+    ${field("Alasan bila berbeda dari saran", inp("f-yudOverrideReason", F.yudOverrideReason, 'placeholder="Alasan atau pertimbangan sekretaris"'))}
+    <div><label class="lbl">Status Kelulusan</label>
+    <select class="inp" id="f-statusSelect"><option value="" ${F.statusSelect === "" ? "selected" : ""}>— Belum dipilih —</option>${statusOpts.map((n) => `<option value="${esc(n)}" ${F.statusSelect === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="lainnya" ${F.statusSelect === "lainnya" ? "selected" : ""}>Lainnya (tulis sendiri)</option></select>
+    <p class="dim small" style="margin:4px 0 0">Dipilih manual oleh sekretaris — bukan vonis otomatis dari nilai atau IPK. Daftar pilihan dikelola di Pengaturan.</p>
+    ${F.statusSelect === "lainnya" ? inp("f-statusCustom", F.statusCustom, 'placeholder="Tulis status kelulusan lain, misal status khusus dari fakultas" style="margin-top:8px"') + (F.statusCustom.trim() && !statusCustomKnown ? `<button type="button" class="btn small" id="btn-save-status" style="margin-top:8px">Simpan “${esc(F.statusCustom.trim())}” ke daftar pilihan</button>` : `<p class="dim small" style="margin:4px 0 0">Setelah ditulis dan kolom ini ditinggalkan, status baru bisa disimpan ke daftar pilihan agar berikutnya tinggal dipilih dari dropdown.</p>`) : ""}
+    </div>
+  </div></div>`;
+}
+function captureForm() {
+  const g = (id) => { const el = document.getElementById(id); return el ? el.value : undefined; };
+  const map = { studentName: "f-studentName", nim: "f-nim", thesisTitle: "f-thesisTitle", examDate: "f-examDate", examTime: "f-examTime", place: "f-place", studyProgram: "f-studyProgram", semesterSelect: "f-semesterSelect", semesterCustom: "f-semesterCustom", semesterParity: "f-semesterParity", academicYearSelect: "f-academicYearSelect", academicYearCustom: "f-academicYearCustom", teamKetua: "f-teamKetua", teamSekretaris: "f-teamSekretaris", teamPelaksana: "f-teamPelaksana", jnts: "f-jnts", jskss: "f-jskss", thesisCredits: "f-thesisCredits", comprehensiveScore: "f-comprehensiveScore", yudisium: "f-yudisium", yudSemesters: "f-yudSemesters", yudEverPnSa: "f-yudEverPnSa", yudLanguages: "f-yudLanguages", yudHasE: "f-yudHasE", yudDPercent: "f-yudDPercent", yudMkWajibOk: "f-yudMkWajibOk", yudOverrideReason: "f-yudOverrideReason", statusSelect: "f-statusSelect", statusCustom: "f-statusCustom" };
+  Object.entries(map).forEach(([k, id]) => { const v = g(id); if (v !== undefined) F[k] = v; });
+  F.examiners.forEach((e, idx) => {
+    if (e.role !== "Ketua Sidang") { const v = g("f-exname-" + idx); if (v !== undefined) e.name = v; }
+    const t = g("ex-total-" + idx); if (t !== undefined) e.directTotal = t;
+  });
+  document.querySelectorAll("[data-score]").forEach((el) => { const [i, j] = el.dataset.score.split(":").map(Number); F.examiners[i].scores[j] = el.value; });
+}
+function refresh() { captureForm(); render(); }
+function bindKalkulator() {
+  $app.querySelectorAll("input,select,textarea").forEach((el) => {
+    el.addEventListener("change", () => {
+      captureForm();
+      if (el.id === "f-semesterSelect") { const n = Number(F.semesterSelect); if (F.semesterSelect !== "" && F.semesterSelect !== "lainnya" && Number.isFinite(n)) F.semesterParity = n % 2 === 1 ? "ganjil" : "genap"; }
+      if (el.id === "f-semesterCustom") { const v = KM.parseNum(F.semesterCustom); if (v != null && v >= 1) F.semesterParity = Math.trunc(v) % 2 === 1 ? "ganjil" : "genap"; }
+      render();
+    });
+  });
+  $app.querySelectorAll("[data-pres-top]").forEach((b) => b.addEventListener("click", () => { captureForm(); F.examiners[Number(b.dataset.presTop)].present = b.dataset.v === "1"; render(); }));
+  $app.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { captureForm(); F.examiners[Number(b.dataset.mode)].mode = b.dataset.v; render(); }));
+  $app.querySelectorAll("[data-save-name]").forEach((b) => b.addEventListener("click", async () => {
+    const name = b.dataset.saveName; const isTendik = b.dataset.list === "daftar-tendik";
+    const list = isTendik ? S.tendikList : S.lecturers;
+    if (!list.some((n) => n.toLowerCase() === name.toLowerCase())) list.push(name);
+    await KMStore.saveSettings(S); fillDatalists(); notice = `“${name}” tersimpan ke ${isTendik ? "Daftar Tendik" : "Daftar Dosen"}.`; error = ""; render();
+  }));
+  const useSug = document.getElementById("btn-use-sug");
+  if (useSug) useSug.addEventListener("click", () => { captureForm(); const s = currentComputed().yudisiumSuggestion; if (s && s.suggested) { F.yudisium = s.suggested; render(); } });
+  const saveStatus = document.getElementById("btn-save-status");
+  if (saveStatus) saveStatus.addEventListener("click", async () => {
+    captureForm();
+    const v = F.statusCustom.trim();
+    if (!v) return;
+    if (!S.graduationStatuses.some((n) => n.toLowerCase() === v.toLowerCase())) S.graduationStatuses.push(v);
+    await KMStore.saveSettings(S);
+    F.statusSelect = v; F.statusCustom = "";
+    notice = `Status “${v}” tersimpan ke daftar pilihan Status Kelulusan dan langsung terpilih.`; error = "";
+    render();
+  });
+  document.getElementById("btn-save").addEventListener("click", saveRecap);
+  document.getElementById("btn-copy").addEventListener("click", async () => {
+    captureForm(); const p = formToPayload(F); const text = KM.recapText(p, KM.computeRecap(p, S), S);
+    try { await navigator.clipboard.writeText(text); notice = "Ringkasan rekap tersalin."; error = ""; render(); }
+    catch { document.getElementById("copybox").innerHTML = `<div style="margin-top:12px"><label class="lbl">Ringkasan rekap (salin manual)</label><textarea class="inp copybox" rows="12" readonly>${esc(text)}</textarea></div>`; }
+  });
+  let armEx = false, armReset = false;
+  document.getElementById("btn-example").addEventListener("click", (ev) => {
+    if (!armEx) { armEx = true; ev.target.textContent = "Ketuk lagi untuk mengganti isi formulir"; return; }
+    F = payloadToForm(KM.examplePayload(S)); editingId = null; notice = "Contoh terverifikasi dimuat: Fajri Munawir — hasil seharusnya 80,64 (A), bobot 24, IPK 3,77, Sangat Memuaskan, Status Kelulusan: Lulus. Ketuk Reset / Bersihkan untuk membatalkannya."; error = ""; render();
+  });
+  document.getElementById("btn-reset").addEventListener("click", (ev) => {
+    captureForm();
+    if (formIsDirty() && !armReset) { armReset = true; ev.target.textContent = "Ada isian belum disimpan — ketuk lagi untuk tetap membersihkan"; return; }
+    F = payloadToForm(KM.emptyPayload(S)); editingId = null; notice = "Formulir dibersihkan — kembali ke keadaan awal. Contoh dan isian sebelumnya sudah dibatalkan."; error = ""; render();
+  });
+}
+async function saveRecap() {
+  captureForm(); syncExaminerNames();
+  const p = formToPayload(F); const c = KM.computeRecap(p, S);
+  if (!p.studentName) { error = "Nama mahasiswa wajib diisi sebelum rekap disimpan."; render(); return; }
+  if (c.thesisScore == null) { error = "Lengkapi nilai semua penguji yang hadir dulu agar nilai skripsi terhitung."; render(); return; }
+  if (c.ipk == null) { error = "Isi JNTS dan JSKSS dari transkrip sementara agar IPK akhir terhitung."; render(); return; }
+  const rec = { id: editingId || uid(), savedAt: new Date().toISOString(), payload: p, computed: c };
+  const i = recaps.findIndex((r) => r.id === rec.id);
+  if (i >= 0) recaps[i] = rec; else recaps.unshift(rec);
+  editingId = rec.id;
+  await KMStore.saveRecaps(recaps);
+  error = ""; notice = i >= 0 ? "Rekap diperbarui dan tersimpan lokal." : "Rekap tersimpan lokal di Riwayat.";
+  render();
+}
+
+// ---- render: Riwayat ----
+let riwayatQuery = "";
+function renderRiwayat() {
+  const q = riwayatQuery.toLowerCase();
+  const list = recaps.filter((r) => !q || `${r.payload.studentName} ${r.payload.nim} ${r.payload.studyProgram}`.toLowerCase().includes(q));
+  $app.innerHTML = `<h1>Riwayat rekap</h1>
+  <p class="dim">Rekap tersimpan lokal di browser ini saja — tidak tercampur dengan pengguna lain. Hasil tersimpan adalah potret hitungan saat disimpan; mengubah aturan di Pengaturan tidak mengubah rekap lama.</p>
+  ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}${error ? `<p class="warn err" role="alert">${esc(error)}</p>` : ""}
+  <div style="max-width:420px;margin-top:10px">${inp("rq", riwayatQuery, 'placeholder="Cari nama, NIM, atau prodi"')}</div>
+  ${list.length === 0 ? `<p class="dim" style="margin-top:16px">${recaps.length ? "Tidak ada rekap yang cocok dengan pencarian." : "Belum ada rekap tersimpan. Hitung di tab Kalkulator lalu ketuk Simpan rekap."}</p>` : list.map((r) => `
+  <div class="list-item"><div><strong>${esc(r.payload.studentName || "(tanpa nama)")}</strong> <span class="dim">· ${esc(r.payload.nim || "")}</span>
+    <div class="dim small">${esc(r.payload.studyProgram || "")}${r.payload.semester != null ? ` · Semester ${esc(KM.semesterLabel(r.payload.semester))}` : ""}${r.payload.examDate ? ` · ${esc(KM.formatTanggal(r.payload.examDate))}` : ""} · ${r.computed.presentCount} dari ${r.computed.examinerCount} penguji hadir</div>
+    <div class="tnum">Nilai skripsi <strong>${KM.fmt(r.computed.thesisScore, S.scoreDecimals)} (${esc(r.computed.letter || "—")})</strong> · Bobot ${KM.fmtTrim(r.computed.thesisWeight)} · IPK <strong>${KM.fmt(r.computed.ipk, S.ipkDecimals)}</strong>${r.payload.yudisium ? ` · Yudisium ${esc(r.payload.yudisium)}` : ""}${r.payload.statusManual ? ` · Status ${esc(r.payload.statusManual)}` : ""}</div></div>
+  <div class="row"><button type="button" class="btn small" data-open="${esc(r.id)}">Buka</button><button type="button" class="btn small danger" data-del="${esc(r.id)}">Hapus</button></div></div>`).join("")}`;
+  const rq = document.getElementById("rq");
+  rq.addEventListener("change", () => { riwayatQuery = rq.value; render(); });
+  $app.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
+    const r = recaps.find((x) => x.id === b.dataset.open); if (!r) return;
+    F = payloadToForm(JSON.parse(JSON.stringify(r.payload))); editingId = r.id; view = "kalkulator"; notice = "Rekap dibuka. Ubah bila perlu, lalu Simpan rekap."; error = ""; render();
+  }));
+  $app.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async (ev) => {
+    if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk menghapus"; return; }
+    recaps = recaps.filter((x) => x.id !== b.dataset.del);
+    await KMStore.saveRecaps(recaps); notice = "Rekap dihapus."; render();
+  }));
+}
+// ---- render: Pengaturan ----
+function nameManager(title, listKey, noun) {
+  const list = S[listKey];
+  return `<h3>${esc(title)}</h3>
+  ${list.map((n, i) => `<div class="row" style="margin-top:6px"><input class="inp" data-name-edit="${listKey}:${i}" value="${esc(n)}" style="flex:1"><button type="button" class="btn small danger" data-name-del="${listKey}:${i}">Hapus</button></div>`).join("")}
+  <div class="row" style="margin-top:8px"><input class="inp" id="add-${listKey}" placeholder="Tambah nama baru" style="flex:1"><button type="button" class="btn small" data-name-add="${listKey}">Tambah</button></div>
+  <details class="adv"><summary>Impor ${esc(noun)} sekaligus (tempel / CSV / TXT)</summary>
+    <p class="dim small">Tempel daftar nama (satu per baris), atau pilih berkas .csv/.txt. Kolom pertama yang dipakai bila formatnya CSV.</p>
+    <textarea class="inp" id="paste-${listKey}" rows="4" placeholder="Satu nama per baris"></textarea>
+    <div class="row" style="margin-top:8px"><input type="file" id="file-${listKey}" accept=".csv,.txt,text/csv,text/plain">
+    <label class="small"><input type="radio" name="mode-${listKey}" value="tambah" checked> Tambah ke daftar</label>
+    <label class="small"><input type="radio" name="mode-${listKey}" value="ganti"> Ganti daftar</label>
+    <button type="button" class="btn small" data-import-names="${listKey}">Pratinjau &amp; impor</button></div>
+    <div id="prev-${listKey}"></div></details>`;
+}
+function renderPengaturan() {
+  const wTotal = S.components.reduce((a, x) => a + x.weight, 0);
+  $app.innerHTML = `<h1>Pengaturan</h1>
+  <p class="dim">Semua bawaan sudah terisi dan langsung bisa dipakai — bagian ini hanya dibuka bila aturan kampus berubah atau daftar nama perlu ditambah. Perubahan tersimpan lokal otomatis saat ketuk Simpan pengaturan.</p>
+  ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}${error ? `<p class="warn err" role="alert">${esc(error)}</p>` : ""}
+  <div class="card"><h3 style="margin-top:0">Database Sheet di Drive saya</h3>
+    <p class="dim">Opsional. Bila terhubung, rekap dan pengaturan disinkronkan ke Sheet bernama “${esc(KMDrive.DB_NAME)}” di Drive akun Google Anda sendiri — dibuat otomatis, tanpa menyalin ID apa pun. Bila dilewati, ekstensi tetap jalan lokal penuh.</p>
+    <p class="small">${driveInfo.spreadsheetId ? `Status: <strong>Terhubung</strong>${driveInfo.lastSync ? ` · Sinkron terakhir ${esc(new Date(driveInfo.lastSync).toLocaleString("id-ID"))}` : ""}` : "Status: <strong>Belum terhubung</strong> — data hanya tersimpan lokal di browser ini."}</p>
+    <div class="row"><button type="button" class="btn primary" id="btn-drive-connect">Hubungkan Drive</button>
+    <button type="button" class="btn" id="btn-drive-sync" ${driveInfo.spreadsheetId ? "" : "disabled"}>Sinkron sekarang</button>
+    <button type="button" class="btn" id="btn-drive-pull" ${driveInfo.spreadsheetId ? "" : "disabled"}>Ambil dari Sheet</button>
+    <button type="button" class="btn danger" id="btn-drive-off" ${driveInfo.spreadsheetId ? "" : "disabled"}>Putuskan</button></div>
+    <div id="drive-msg"></div>
+    <details class="adv"><summary>Lanjutan: ID Sheet manual</summary><p class="dim small">Hanya bila Anda ingin memakai Sheet yang sudah ada. Kosongkan untuk memakai Sheet otomatis.</p>
+    <div class="row"><input class="inp" id="drive-id" value="${esc(driveInfo.spreadsheetId)}" placeholder="ID spreadsheet" style="flex:1"><button type="button" class="btn small" id="btn-drive-id">Simpan ID</button></div></details>
+  </div>
+  <h2>Komponen blangko &amp; bobot</h2>
+  <p class="dim small">Total bobot saat ini: <strong class="tnum">${KM.fmtTrim(wTotal)}%</strong> (seharusnya 100%).</p>
+  ${S.components.map((c, i) => `<div class="row" style="margin-top:6px"><input class="inp" data-comp-name="${i}" value="${esc(c.name)}" style="flex:2"><input class="inp tnum" data-comp-weight="${i}" value="${esc(raw(c.weight))}" style="flex:1" inputmode="decimal" aria-label="Bobot"><button type="button" class="btn small danger" data-comp-del="${i}">Hapus</button></div>`).join("")}
+  <div class="row" style="margin-top:8px"><button type="button" class="btn small" id="btn-comp-add">Tambah komponen</button></div>
+  <h2>Tabel Tafsiran (skor → mutu &amp; huruf)</h2>
+  ${S.gradeBands.map((b, i) => `<div class="row" style="margin-top:6px"><input class="inp tnum" data-band-min="${i}" value="${esc(raw(b.min))}" style="flex:1" aria-label="Skor bawah"><input class="inp tnum" data-band-max="${i}" value="${esc(raw(b.max))}" style="flex:1" aria-label="Skor atas"><input class="inp tnum" data-band-mutu="${i}" value="${esc(raw(b.mutu))}" style="flex:1" aria-label="Mutu"><input class="inp" data-band-letter="${i}" value="${esc(b.letter)}" style="flex:1" aria-label="Huruf"><button type="button" class="btn small danger" data-band-del="${i}">Hapus</button></div>`).join("")}
+  <div class="row" style="margin-top:8px"><button type="button" class="btn small" id="btn-band-add">Tambah baris tafsiran</button></div>
+  <h2>Predikat Yudisium</h2>
+  ${S.yudisiumBands.map((b, i) => `<div class="card" style="margin-top:8px"><div class="row">
+    <input class="inp" data-yb-name="${i}" value="${esc(b.name)}" style="flex:2" aria-label="Predikat">
+    <input class="inp tnum" data-yb-min="${i}" value="${esc(raw(b.minIpk))}" style="flex:1" aria-label="IPK bawah"><input class="inp tnum" data-yb-max="${i}" value="${esc(raw(b.maxIpk))}" style="flex:1" aria-label="IPK atas">
+    <select class="inp" data-yb-family="${i}" style="flex:1"><option value="cumlaude" ${b.family === "cumlaude" ? "selected" : ""}>Cum Laude</option><option value="umum" ${b.family === "umum" ? "selected" : ""}>Umum</option></select>
+    <input class="inp tnum" data-yb-sem="${i}" value="${b.maxSemesters == null ? "" : esc(raw(b.maxSemesters))}" style="flex:1" placeholder="Maks semester" aria-label="Maks semester">
+    <label class="small"><input type="checkbox" data-yb-pnsa="${i}" ${b.requiresNoPnSa ? "checked" : ""}> Tanpa PN/SA</label>
+    <input class="inp tnum" data-yb-lang="${i}" value="${esc(raw(b.minLanguages))}" style="flex:1" aria-label="Min bahasa asing"><input class="inp tnum" data-yb-cred="${i}" value="${esc(raw(b.minCredits))}" style="flex:1" aria-label="SKS minimal">
+    <button type="button" class="btn small danger" data-yb-del="${i}">Hapus</button></div></div>`).join("")}
+  <div class="row" style="margin-top:8px"><button type="button" class="btn small" id="btn-yb-add">Tambah predikat</button></div>
+  <h2>Pengaturan umum</h2>
+  <div class="grid g2">
+    ${field("SKS tugas akhir (bawaan)", inp("s-thesisCredits", raw(S.thesisCredits), 'inputmode="decimal"'))}
+    ${field("Desimal nilai skripsi", inp("s-scoreDecimals", raw(S.scoreDecimals), 'inputmode="numeric"'))}
+    ${field("Desimal IPK", inp("s-ipkDecimals", raw(S.ipkDecimals), 'inputmode="numeric"'))}
+    ${field("SKS minimal yudisium", inp("s-minCredits", raw(S.yudisiumRules.minCredits), 'inputmode="decimal"'))}
+    ${field("IPK minimal yudisium", inp("s-minIpk", raw(S.yudisiumRules.minIpk), 'inputmode="decimal"'))}
+    ${field("Batas bawah peringatan IPK", inp("s-warnIpkLow", raw(S.yudisiumRules.warnIpkLow), 'inputmode="decimal"'))}
+    ${field("Nilai D maksimal (% SKS)", inp("s-maxDPct", raw(S.yudisiumRules.maxDPct), 'inputmode="decimal"'))}
+    ${field("Pilihan cepat predikat (satu per baris)", `<textarea class="inp" id="s-yudOptions" rows="4">${esc(S.yudisiumOptions.join("\n"))}</textarea>`)}
+  </div>
+  ${nameManager("Daftar Program Studi", "studyPrograms", "prodi")}
+  ${nameManager("Daftar Dosen", "lecturers", "dosen")}
+  ${nameManager("Daftar Tendik (Sekretaris & Pelaksana)", "tendikList", "tendik")}
+  ${nameManager("Daftar Status Kelulusan", "graduationStatuses", "status kelulusan")}
+  <p class="dim small">Daftar ini menjadi pilihan dropdown Status Kelulusan di Kalkulator. Pilihan “Lainnya (tulis sendiri)” selalu tersedia di dropdown itu dan tidak perlu dimasukkan ke daftar — status yang ditulis lewat Lainnya juga bisa disimpan ke daftar dari Kalkulator.</p>
+  <div class="row" style="margin-top:8px"><button type="button" class="btn small danger" id="btn-status-reset">Kembalikan daftar status ke bawaan</button></div>
+  <p class="dim small">Bawaan: ${esc(KM.DEFAULT_GRADUATION_STATUSES.join(" · "))}.</p>
+  <h2>Sheet konfigurasi (.xlsx)</h2>
+  <p class="dim">Satu berkas berisi seluruh konfigurasi. Unduh formatnya, isi, lalu impor kembali — ada pratinjau sebelum diterapkan. <strong>Jangan mengubah baris header (baris 1)</strong> di setiap tab sheet, dan hapus baris bertanda CONTOH sebelum mengimpor.</p>
+  <div class="row"><button type="button" class="btn" id="btn-xlsx-down">Unduh format sheet</button>
+  <input type="file" id="file-xlsx" accept=".xlsx"><button type="button" class="btn" id="btn-xlsx-import">Pratinjau &amp; impor sheet</button></div>
+  <div id="xlsx-prev"></div>
+  <h2>Cadangan</h2>
+  <div class="row"><button type="button" class="btn" id="btn-backup">Ekspor cadangan (JSON)</button>
+  <input type="file" id="file-backup" accept=".json"><button type="button" class="btn" id="btn-restore">Impor cadangan</button></div>
+  <div class="row" style="margin-top:18px"><button type="button" class="btn primary" id="btn-settings-save">Simpan pengaturan</button>
+  <button type="button" class="btn danger" id="btn-settings-reset">Kembalikan aturan bawaan</button></div>`;
+  bindPengaturan();
+}
+
+function captureSettings() {
+  const g = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  const num = (id, cur) => { const v = g(id); const n = v == null ? null : KM.parseNum(v); return n == null ? cur : n; };
+  S.thesisCredits = num("s-thesisCredits", S.thesisCredits);
+  S.scoreDecimals = Math.trunc(num("s-scoreDecimals", S.scoreDecimals));
+  S.ipkDecimals = Math.trunc(num("s-ipkDecimals", S.ipkDecimals));
+  S.yudisiumRules.minCredits = num("s-minCredits", S.yudisiumRules.minCredits);
+  S.yudisiumRules.minIpk = num("s-minIpk", S.yudisiumRules.minIpk);
+  S.yudisiumRules.warnIpkLow = num("s-warnIpkLow", S.yudisiumRules.warnIpkLow);
+  S.yudisiumRules.maxDPct = num("s-maxDPct", S.yudisiumRules.maxDPct);
+  const yo = g("s-yudOptions"); if (yo != null) S.yudisiumOptions = yo.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  document.querySelectorAll("[data-comp-name]").forEach((el) => { S.components[Number(el.dataset.compName)].name = el.value; });
+  document.querySelectorAll("[data-comp-weight]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.components[Number(el.dataset.compWeight)].weight = n; });
+  document.querySelectorAll("[data-band-min]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.gradeBands[Number(el.dataset.bandMin)].min = n; });
+  document.querySelectorAll("[data-band-max]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.gradeBands[Number(el.dataset.bandMax)].max = n; });
+  document.querySelectorAll("[data-band-mutu]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.gradeBands[Number(el.dataset.bandMutu)].mutu = n; });
+  document.querySelectorAll("[data-band-letter]").forEach((el) => { S.gradeBands[Number(el.dataset.bandLetter)].letter = el.value; });
+  document.querySelectorAll("[data-yb-name]").forEach((el) => { S.yudisiumBands[Number(el.dataset.ybName)].name = el.value; });
+  document.querySelectorAll("[data-yb-min]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.yudisiumBands[Number(el.dataset.ybMin)].minIpk = n; });
+  document.querySelectorAll("[data-yb-max]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.yudisiumBands[Number(el.dataset.ybMax)].maxIpk = n; });
+  document.querySelectorAll("[data-yb-family]").forEach((el) => { S.yudisiumBands[Number(el.dataset.ybFamily)].family = el.value; });
+  document.querySelectorAll("[data-yb-sem]").forEach((el) => { const n = KM.parseNum(el.value); S.yudisiumBands[Number(el.dataset.ybSem)].maxSemesters = n == null ? null : Math.trunc(n); });
+  document.querySelectorAll("[data-yb-pnsa]").forEach((el) => { S.yudisiumBands[Number(el.dataset.ybPnsa)].requiresNoPnSa = el.checked; });
+  document.querySelectorAll("[data-yb-lang]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.yudisiumBands[Number(el.dataset.ybLang)].minLanguages = Math.trunc(n); });
+  document.querySelectorAll("[data-yb-cred]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.yudisiumBands[Number(el.dataset.ybCred)].minCredits = n; });
+  document.querySelectorAll("[data-name-edit]").forEach((el) => { const [k, i] = el.dataset.nameEdit.split(":"); S[k][Number(i)] = el.value; });
+}
+async function persistSettings(msg) { captureSettings(); S.lecturers = S.lecturers.map((x) => x.trim()).filter(Boolean); S.tendikList = S.tendikList.map((x) => x.trim()).filter(Boolean); S.studyPrograms = S.studyPrograms.map((x) => x.trim()).filter(Boolean); S.graduationStatuses = (S.graduationStatuses || []).map((x) => x.trim()).filter(Boolean); await KMStore.saveSettings(S); fillDatalists(); notice = msg || "Pengaturan tersimpan lokal."; error = ""; render(); }
+function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+function bindPengaturan() {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+  on("btn-settings-save", () => persistSettings());
+  on("btn-settings-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan bawaan"; return; } S = KM.mergeSettings(null); await KMStore.saveSettings(S); fillDatalists(); notice = "Aturan bawaan FUSA dipulihkan."; error = ""; render(); });
+  on("btn-status-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan daftar status bawaan"; return; } captureSettings(); S.graduationStatuses = KM.DEFAULT_GRADUATION_STATUSES.slice(); await KMStore.saveSettings(S); notice = "Daftar Status Kelulusan dikembalikan ke bawaan."; error = ""; render(); });
+  on("btn-comp-add", async () => { captureSettings(); S.components.push({ name: "Komponen baru", weight: 0 }); await KMStore.saveSettings(S); render(); });
+  on("btn-band-add", async () => { captureSettings(); S.gradeBands.push({ min: 0, max: 0, mutu: 0, letter: "" }); await KMStore.saveSettings(S); render(); });
+  on("btn-yb-add", async () => { captureSettings(); S.yudisiumBands.push({ name: "Predikat baru", minIpk: 0, maxIpk: 0, family: "umum", maxSemesters: null, requiresNoPnSa: false, minLanguages: 0, minCredits: 144 }); await KMStore.saveSettings(S); render(); });
+  [["comp", "components"], ["band", "gradeBands"], ["yb", "yudisiumBands"]].forEach(([pre, key]) => {
+    $app.querySelectorAll(`[data-${pre}-del]`).forEach((b) => b.addEventListener("click", async () => { captureSettings(); S[key].splice(Number(b.dataset[pre + "Del"]), 1); await KMStore.saveSettings(S); render(); }));
+  });
+  $app.querySelectorAll("[data-name-add]").forEach((b) => b.addEventListener("click", async () => { const k = b.dataset.nameAdd; const v = document.getElementById("add-" + k).value.trim(); if (!v) return; captureSettings(); if (!S[k].some((n) => n.toLowerCase() === v.toLowerCase())) S[k].push(v); await KMStore.saveSettings(S); fillDatalists(); notice = `“${v}” ditambahkan.`; render(); }));
+  $app.querySelectorAll("[data-name-del]").forEach((b) => b.addEventListener("click", async () => { const [k, i] = b.dataset.nameDel.split(":"); captureSettings(); S[k].splice(Number(i), 1); await KMStore.saveSettings(S); fillDatalists(); render(); }));
+  $app.querySelectorAll("[data-import-names]").forEach((b) => b.addEventListener("click", async () => {
+    const k = b.dataset.importNames; const fileEl = document.getElementById("file-" + k);
+    let text = document.getElementById("paste-" + k).value;
+    if (fileEl.files && fileEl.files[0]) text = await fileEl.files[0].text();
+    const names = KMSheet.parseNameText(text);
+    const mode = (document.querySelector(`input[name="mode-${k}"]:checked`) || {}).value || "tambah";
+    const existing = mode === "ganti" ? [] : S[k];
+    const fresh = names.filter((n) => !existing.some((x) => x.toLowerCase() === n.toLowerCase()));
+    document.getElementById("prev-" + k).innerHTML = `<p class="notice">${names.length} nama terbaca — ${fresh.length} nama baru, ${names.length - fresh.length} sudah ada. Mode: ${mode === "ganti" ? "Ganti daftar" : "Tambah"}. <button type="button" class="btn small primary" id="apply-${k}">Terapkan impor</button></p>`;
+    document.getElementById("apply-" + k).addEventListener("click", async () => { captureSettings(); S[k] = mode === "ganti" ? names : [...S[k], ...fresh]; await KMStore.saveSettings(S); fillDatalists(); notice = `${names.length} nama diimpor.`; render(); });
+  }));
+  on("btn-xlsx-down", () => { captureSettings(); const buf = KMSheet.buildWorkbook(S); download("format-konfigurasi-kalkulator-munaqasyah.xlsx", new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); });
+  on("btn-xlsx-import", async () => {
+    const f = document.getElementById("file-xlsx").files[0];
+    if (!f) { document.getElementById("xlsx-prev").innerHTML = `<p class="warn">Pilih berkas .xlsx dulu.</p>`; return; }
+    try {
+      const imp = KMSheet.parseWorkbook(await f.arrayBuffer());
+      const parts = [];
+      if (imp.lecturers) parts.push(`Dosen: ${imp.lecturers.length}`); if (imp.tendikList) parts.push(`Tendik: ${imp.tendikList.length}`);
+      if (imp.studyPrograms) parts.push(`Prodi: ${imp.studyPrograms.length}`); if (imp.graduationStatuses) parts.push(`Status Kelulusan: ${imp.graduationStatuses.length}`); if (imp.components) parts.push(`Komponen: ${imp.components.length} (total ${imp.components.reduce((a, c) => a + c.weight, 0)}%)`);
+      if (imp.gradeBands) parts.push(`Tafsiran: ${imp.gradeBands.length}`); if (imp.yudisiumBands) parts.push(`Predikat: ${imp.yudisiumBands.length}`);
+      document.getElementById("xlsx-prev").innerHTML = `<div class="notice"><p style="margin:0 0 6px"><strong>Pratinjau impor</strong> — tab terbaca: ${esc(imp.presentTabs.join(", ") || "tidak ada")}. ${esc(parts.join(" · "))}</p>
+      ${imp.warnings.map((w) => `<p class="warn" style="margin:6px 0 0">${esc(w)}</p>`).join("")}
+      <div class="row" style="margin-top:8px"><button type="button" class="btn small primary" id="xlsx-apply-ganti">Terapkan: ganti bagian yang ada di sheet</button><button type="button" class="btn small" id="xlsx-apply-tambah">Terapkan: tambah daftar nama saja</button></div></div>`;
+      const apply = async (replaceLists) => {
+        captureSettings();
+        if (imp.lecturers) S.lecturers = replaceLists ? imp.lecturers : [...new Set([...S.lecturers, ...imp.lecturers])];
+        if (imp.tendikList) S.tendikList = replaceLists ? imp.tendikList : [...new Set([...S.tendikList, ...imp.tendikList])];
+        if (imp.studyPrograms) S.studyPrograms = replaceLists ? imp.studyPrograms : [...new Set([...S.studyPrograms, ...imp.studyPrograms])];
+        if (imp.graduationStatuses) S.graduationStatuses = replaceLists ? imp.graduationStatuses : [...new Set([...S.graduationStatuses, ...imp.graduationStatuses])];
+        if (replaceLists) {
+          if (imp.components && imp.components.length) S.components = imp.components;
+          if (imp.gradeBands && imp.gradeBands.length) S.gradeBands = imp.gradeBands;
+          if (imp.yudisiumBands && imp.yudisiumBands.length) S.yudisiumBands = imp.yudisiumBands;
+          if (imp.general) { if (imp.general.thesisCredits != null) S.thesisCredits = imp.general.thesisCredits; if (imp.general.scoreDecimals != null) S.scoreDecimals = imp.general.scoreDecimals; if (imp.general.ipkDecimals != null) S.ipkDecimals = imp.general.ipkDecimals; if (imp.general.yudisiumRules) S.yudisiumRules = { ...S.yudisiumRules, ...imp.general.yudisiumRules }; }
+        }
+        await KMStore.saveSettings(S); fillDatalists(); notice = "Konfigurasi dari sheet diterapkan dan tersimpan lokal."; error = ""; render();
+      };
+      document.getElementById("xlsx-apply-ganti").addEventListener("click", () => apply(true));
+      document.getElementById("xlsx-apply-tambah").addEventListener("click", () => apply(false));
+    } catch (e) { document.getElementById("xlsx-prev").innerHTML = `<p class="warn err">Berkas tidak terbaca: ${esc(e.message || e)}</p>`; }
+  });
+  on("btn-backup", () => download("cadangan-kalkulator-munaqasyah.json", new Blob([JSON.stringify({ settings: S, recaps }, null, 2)], { type: "application/json" })));
+  on("btn-restore", async () => {
+    const f = document.getElementById("file-backup").files[0]; if (!f) return;
+    try { const data = JSON.parse(await f.text()); if (data.settings) { S = KM.mergeSettings(data.settings); await KMStore.saveSettings(S); } if (Array.isArray(data.recaps)) { recaps = data.recaps; await KMStore.saveRecaps(recaps); } fillDatalists(); notice = "Cadangan dipulihkan."; error = ""; render(); }
+    catch (e) { error = "Berkas cadangan tidak terbaca."; render(); }
+  });
+  const dmsg = (html) => { document.getElementById("drive-msg").innerHTML = html; };
+  on("btn-drive-connect", async () => { dmsg(`<p class="notice">Menghubungkan…</p>`); try { driveInfo = await KMDrive.connect(); notice = "Terhubung ke Drive. Sheet database dibuat/ditemukan otomatis di akun Anda."; error = ""; render(); } catch (e) { dmsg(`<p class="warn">${esc(e.message || e)}</p>`); } });
+  on("btn-drive-sync", async () => { dmsg(`<p class="notice">Menyinkronkan…</p>`); try { captureSettings(); driveInfo = await KMDrive.syncNow(S, recaps); notice = "Sinkron selesai — Sheet di Drive Anda sudah diperbarui."; error = ""; render(); } catch (e) { dmsg(`<p class="warn">${esc(e.message || e)}</p>`); } });
+  on("btn-drive-pull", async () => { dmsg(`<p class="notice">Mengambil dari Sheet…</p>`); try { const pulled = await KMDrive.pull(); if (pulled.length) { recaps = pulled; await KMStore.saveRecaps(recaps); } notice = `Berhasil mengambil ${pulled.length} rekap dari Sheet.`; error = ""; render(); } catch (e) { dmsg(`<p class="warn">${esc(e.message || e)}</p>`); } });
+  on("btn-drive-off", async () => { await KMDrive.disconnect(); driveInfo = await KMStore.loadDrive(); notice = "Koneksi Drive diputuskan. Data lokal tidak dihapus."; render(); });
+  on("btn-drive-id", async () => { driveInfo.spreadsheetId = document.getElementById("drive-id").value.trim(); await KMStore.saveDrive(driveInfo); notice = "ID Sheet disimpan."; render(); });
+}
+// ---- utama ----
+function fillDatalists() {
+  document.getElementById("daftar-dosen").innerHTML = S.lecturers.map((n) => `<option value="${esc(n)}">`).join("");
+  document.getElementById("daftar-tendik").innerHTML = S.tendikList.map((n) => `<option value="${esc(n)}">`).join("");
+  document.getElementById("yudisium-options").innerHTML = S.yudisiumOptions.map((n) => `<option value="${esc(n)}">`).join("");
+}
+function render() {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
+  if (view === "kalkulator") renderKalkulator();
+  else if (view === "riwayat") renderRiwayat();
+  else renderPengaturan();
+}
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { if (view === "kalkulator" && t.dataset.view !== "kalkulator") { try { captureForm(); } catch {} } view = t.dataset.view; notice = ""; error = ""; render(); }));
+document.getElementById("btn-fullpage").addEventListener("click", () => {
+  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL) window.open(chrome.runtime.getURL("kalkulator.html"), "_blank");
+  else window.open(location.href, "_blank");
+});
+(async () => {
+  S = await KMStore.loadSettings();
+  recaps = await KMStore.loadRecaps();
+  driveInfo = await KMStore.loadDrive();
+  F = payloadToForm(KM.emptyPayload(S));
+  fillDatalists();
+  render();
+})();

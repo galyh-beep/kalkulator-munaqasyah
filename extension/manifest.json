@@ -1,0 +1,47 @@
+{
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    },
+    "default_title": "Kalkulator Munaqasyah"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "default_locale": "id",
+  "description": "Hitung nilai munaqasyah skripsi: nilai skripsi, huruf, bobot, IPK, dan saran yudisium terhitung otomatis. Data tersimpan lokal di browser masing-masing, bisa disinkronkan ke Sheet di Drive akun sendiri.",
+  "host_permissions": [
+    "https://sheets.googleapis.com/*",
+    "https://www.googleapis.com/*",
+    "https://oauth2.googleapis.com/*"
+  ],
+  "icons": {
+    "128": "icons/icon128.png",
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png"
+  },
+  "manifest_version": 3,
+  "name": "Kalkulator Munaqasyah",
+  "oauth2": {
+    "client_id": "ISI_CLIENT_ID_GOOGLE_ANDA.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/spreadsheets"
+    ]
+  },
+  "options_page": "kalkulator.html",
+  "permissions": [
+    "storage",
+    "identity",
+    "sidePanel"
+  ],
+  "side_panel": {
+    "default_path": "kalkulator.html"
+  },
+  "version": "1.2.0"
+}
