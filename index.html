@@ -35,10 +35,13 @@
   // bila diblokir, tampilkan petunjuk manual.
   document.getElementById('buka-kalkulator').addEventListener('click', function (e) {
     var w = window.open(this.href, '_blank', 'noopener');
-    if (!w) {
+    if (w) {
+      e.preventDefault();
+    } else {
+      // Biarkan tautan mencoba dengan caranya sendiri (target=_blank),
+      // sambil menampilkan petunjuk manual.
       document.getElementById('buka-hint').hidden = false;
     }
-    e.preventDefault();
   });
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
