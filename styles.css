@@ -1,0 +1,59 @@
+:root{--bg:#f7f5f0;--surface:#fff;--alt:#eef1f7;--text:#1c2434;--dim:#5b6577;--border:#d5dae3;--accent:#1f3864;--accent-text:#fff;--gold:#b06a1b;--gold-soft:#fdf0d9;--danger:#b3261e;--radius:10px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;min-width:340px}
+.topbar{position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.brand{font-weight:800;font-size:16px;display:flex;gap:8px;align-items:center;margin-right:auto}
+.brand-mark{background:var(--accent);color:#ed7d31;border-radius:8px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:17px}
+.tabs{display:flex;gap:4px}.tab{border:0;background:transparent;padding:8px 12px;border-radius:var(--radius);font-weight:600;color:var(--dim);cursor:pointer}
+.tab.active{background:var(--accent);color:var(--accent-text)}
+.wrap{max-width:980px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:24px;margin:6px 0 4px}h2{font-size:19px;margin:26px 0 6px}h3{font-size:16px;margin:18px 0 6px}
+.dim{color:var(--dim)}.small{font-size:13px}.tnum{font-variant-numeric:tabular-nums}
+.grid{display:grid;gap:12px}.g2{grid-template-columns:1fr}@media(min-width:640px){.g2{grid-template-columns:1fr 1fr}}
+label.lbl{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+input.inp,select.inp,textarea.inp{width:100%;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:8px 10px;font-size:15px;color:var(--text)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-top:12px}
+.btn{border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.btn.danger{color:var(--danger)}.btn.small{padding:6px 10px;font-size:13px}.btn.ghost{background:transparent}
+.btn:disabled{opacity:.5}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.notice{background:var(--alt);border-radius:var(--radius);padding:10px 12px;margin-top:12px}
+.warn{background:var(--gold-soft);border-radius:var(--radius);padding:10px 12px;margin-top:10px;font-size:14px}
+.err{color:var(--danger);font-weight:600}
+.big{font-size:40px;font-weight:800;line-height:1}.gold{color:var(--gold)}
+table.tbl{width:100%;border-collapse:collapse;font-size:14px}table.tbl td,table.tbl th{padding:6px 4px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.exam-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:6px 10px;font-size:13px;font-weight:600;cursor:pointer;color:var(--dim)}
+.seg button.on{background:var(--accent);color:#fff}
+.save-name{margin-top:4px}
+details.adv{margin-top:10px}details.adv summary{cursor:pointer;font-weight:600;font-size:14px}
+.list-item{border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-top:8px;background:var(--surface);display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+ul.steps{margin:8px 0 0;padding-left:18px;font-size:14px}ul.steps li{margin:3px 0}
+textarea.copybox{width:100%;font-family:ui-monospace,monospace;font-size:12px}
+.pres-badge{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.pres-badge.on{background:#e3f2e5;color:#1e6b2e}
+.pres-badge.off{background:var(--gold-soft);color:var(--gold)}
+.card.absent{background:var(--alt)}
+.seg.team-pres{flex-shrink:0}.seg.team-pres button{padding:6px 8px;font-size:12px;white-space:nowrap}
+
+/* Umpan balik aksi: spinner di tombol + toast */
+.btn.busy{opacity:.75;cursor:wait}
+.btn .spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;margin-right:6px;animation:km-spin .7s linear infinite}
+@keyframes km-spin{to{transform:rotate(360deg)}}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%) translateY(8px);background:#1c2434;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:50;opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;max-width:min(92vw,480px);text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Navigasi lompat (jump link) di laman Kalkulator: bilah bawah menempel + FAB ke atas.
+   Bilah + FAB hidup di luar #app; hanya tampil saat tampilan Kalkulator aktif
+   (body.has-jumpnav). Toast dinaikkan supaya tetap terlihat di atas bilah-bilah itu. */
+.jumpnav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;gap:4px;background:var(--surface);border-top:1px solid var(--border);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));box-shadow:0 -2px 12px rgba(0,0,0,.08)}
+.jumpnav[hidden]{display:none}
+.jumpnav-btn{flex:1;min-width:0;border:0;background:transparent;color:var(--dim);border-radius:var(--radius);padding:5px 2px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;cursor:pointer}
+.jumpnav-btn svg{width:20px;height:20px}
+.jumpnav-btn.active{background:var(--accent);color:var(--accent-text)}
+.jumpnav-btn:focus-visible,.fab-top:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.fab-top{position:fixed;right:14px;bottom:78px;z-index:40;width:46px;height:46px;border-radius:50%;border:1px solid var(--accent);background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.fab-top[hidden]{display:none}
+.jumpsec{scroll-margin-top:120px}
+body.has-jumpnav .wrap{padding-bottom:96px}
+body.has-jumpnav .toast{bottom:140px}
