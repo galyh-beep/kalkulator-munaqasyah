@@ -12,7 +12,6 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
-  "default_locale": "id",
   "description": "Hitung nilai munaqasyah skripsi: nilai skripsi, huruf, bobot, IPK, dan saran yudisium terhitung otomatis. Data tersimpan lokal di browser masing-masing, bisa disinkronkan ke Sheet di Drive akun sendiri.",
   "host_permissions": [
     "https://sheets.googleapis.com/*",
