@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalkulator Munaqasyah</title>
+<meta name="description" content="Kalkulator nilai ujian munaqasyah skripsi FUSA UIN Jambi — rekap nilai tim penguji, nilai skripsi, dan IPK akhir otomatis.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<meta name="theme-color" content="#1e3a5f">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f7f5ef; color: #1e3a5f; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  main { max-width: 520px; width: 100%; text-align: center; }
+  img.logo { width: 160px; height: 160px; border-radius: 32px; box-shadow: 0 8px 24px rgba(30,58,95,.18); }
+  h1 { font-size: 28px; margin: 24px 0 8px; }
+  p { font-size: 16px; line-height: 1.6; color: #3d4a5c; margin: 8px 0; }
+  a.tombol { display: inline-block; margin-top: 20px; padding: 14px 28px; background: #1e3a5f; color: #fff; text-decoration: none; font-weight: 700; font-size: 16px; border-radius: 12px; }
+  a.tombol:hover { background: #2a4d78; }
+  .catatan { margin-top: 28px; font-size: 14px; color: #6b7686; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="./icon-512.png" alt="Logo Kalkulator Munaqasyah">
+  <h1>Kalkulator Munaqasyah</h1>
+  <p>Rekap nilai tim penguji sidang skripsi, lalu nilai mata kuliah skripsi dan IPK akhir muncul otomatis dan akurat — mengikuti aturan FUSA UIN Jambi.</p>
+  <a class="tombol" href="https://muse.ai/library/artifacts/kalkulator-munaqasyah">Buka Kalkulator</a>
+  <p class="catatan">Halaman ini adalah shell pasang PWA. Kalkulator lengkap beserta database rekap berjalan di aplikasi Muse, karena penyimpanannya memakai server aplikasi. Halaman ini bisa dipasang di layar utama dan dibuka offline.</p>
+</main>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>
