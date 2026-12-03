@@ -27,7 +27,7 @@
   "manifest_version": 3,
   "name": "Kalkulator Munaqasyah",
   "oauth2": {
-    "client_id": "ISI_CLIENT_ID_GOOGLE_ANDA.apps.googleusercontent.com",
+    "client_id": "536837916219-4mdv5oboi582pjeul7p22j773n2e6q72.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/drive.file",
       "https://www.googleapis.com/auth/spreadsheets"
@@ -42,5 +42,6 @@
   "side_panel": {
     "default_path": "kalkulator.html"
   },
-  "version": "1.2.0"
+  "version": "1.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyUjA1MorHRBknAn3uGCqPxd2QLsLQcX5lo0Larcp7KlcRJCEh4+rxxfOlfUZAv5vaGIDVE6G9bN/Uv5zzYPANKw7BHQ2wa2ImSBbw4sOaLAwlYPjPxREYZoMztC7RmOGHa1OGFgjdvb1S2OYs3LYWpu7YLtvLftAyj8+jhMJTFmXsr8aK68OT8jVuULpI7k3h3v/Je9SQXBINgmDil/LNvn7D3DnwKDRyLDofdkwi3RyT28FMzYpanz7vLCLop8hECpZ65YFTJmqZEScqETxn+7NI1gKkSJjqLwR/1EFzaIx1n+IpVWuvtsyx/5sbB1lnr4bkz7WgNx2Oaf2Fxeg7QIDAQAB"
 }
