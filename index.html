@@ -25,10 +25,21 @@
   <img class="logo" src="./icon-512.png" alt="Logo Kalkulator Munaqasyah">
   <h1>Kalkulator Munaqasyah</h1>
   <p>Rekap nilai tim penguji sidang skripsi, lalu nilai mata kuliah skripsi dan IPK akhir muncul otomatis dan akurat — mengikuti aturan FUSA UIN Jambi.</p>
-  <a class="tombol" href="https://muse.ai/library/artifacts/kalkulator-munaqasyah">Buka Kalkulator</a>
+  <a class="tombol" id="buka-kalkulator" href="https://muse.ai/library/artifacts/kalkulator-munaqasyah" target="_blank" rel="noopener">Buka Kalkulator</a>
+  <p class="catatan" id="buka-hint" hidden>Jika tidak terbuka, buka aplikasi Muse, lalu buka Kalkulator Munaqasyah dari Galeri.</p>
   <p class="catatan">Halaman ini adalah shell pasang PWA. Kalkulator lengkap beserta database rekap berjalan di aplikasi Muse, karena penyimpanannya memakai server aplikasi. Halaman ini bisa dipasang di layar utama dan dibuka offline.</p>
 </main>
 <script>
+  // Tombol harus keluar dari PWA dan membuka kalkulator di browser.
+  // Tautan biasa kadang ditelan tampilan standalone, jadi buka eksplisit di tab baru;
+  // bila diblokir, tampilkan petunjuk manual.
+  document.getElementById('buka-kalkulator').addEventListener('click', function (e) {
+    var w = window.open(this.href, '_blank', 'noopener');
+    if (!w) {
+      document.getElementById('buka-hint').hidden = false;
+    }
+    e.preventDefault();
+  });
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('./sw.js').catch(function () {});
