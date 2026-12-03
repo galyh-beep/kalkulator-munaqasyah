@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalkulator Munaqasyah</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">M</span><span>Kalkulator Munaqasyah</span></div>
+  <nav class="tabs" aria-label="Menu utama">
+    <button type="button" data-view="kalkulator" class="tab active">Kalkulator</button>
+    <button type="button" data-view="riwayat" class="tab">Riwayat</button>
+    <button type="button" data-view="pengaturan" class="tab">Pengaturan</button>
+  </nav>
+  <button type="button" id="btn-fullpage" class="btn small ghost">Buka layar penuh</button>
+</header>
+<main id="app" class="wrap"></main>
+<datalist id="daftar-dosen"></datalist>
+<datalist id="daftar-tendik"></datalist>
+<datalist id="yudisium-options"></datalist>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="calc.js"></script>
+<script src="storage.js"></script>
+<script src="sheetConfig.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
