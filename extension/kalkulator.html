@@ -18,6 +18,13 @@
 </header>
 <main id="app" class="wrap"></main>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<nav id="jumpnav" class="jumpnav" aria-label="Navigasi bagian Kalkulator" hidden>
+  <button type="button" data-jump="sec-mahasiswa" class="jumpnav-btn active" aria-label="Mahasiswa"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg><span>Mahasiswa</span></button>
+  <button type="button" data-jump="sec-tim" class="jumpnav-btn" aria-label="Tim"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4"/><path d="M17.8 14.6c2.1.7 3.7 2.3 3.7 5.4"/></svg><span>Tim</span></button>
+  <button type="button" data-jump="sec-blangko" class="jumpnav-btn" aria-label="Blangko"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 11h6M9 15h4"/></svg><span>Blangko</span></button>
+  <button type="button" data-jump="sec-hasil" class="jumpnav-btn" aria-label="Hasil"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V11"/><path d="M10 20V5"/><path d="M16 20v-7"/><path d="M2.5 20h19"/></svg><span>Hasil</span></button>
+</nav>
+<button type="button" id="fab-top" class="fab-top" aria-label="Kembali ke atas" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
 <datalist id="daftar-dosen"></datalist>
 <datalist id="daftar-tendik"></datalist>
 <datalist id="yudisium-options"></datalist>

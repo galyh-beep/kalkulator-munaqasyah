@@ -49,6 +49,40 @@ async function withBusy(btn, busyText, fn) {
   }
 }
 
+// ---- navigasi lompat (jump link) di laman Kalkulator ----
+// Bilah navigasi + FAB hidup di luar #app (render() mengganti isi #app),
+// jadi tidak ikut terhapus; hanya ditampilkan saat tampilan Kalkulator aktif.
+const JUMP_SECTIONS = ["sec-mahasiswa", "sec-tim", "sec-blangko", "sec-hasil"];
+function jumpToSection(id) {
+  const el = document.getElementById(id);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function updateJumpNav() {
+  const nav = document.getElementById("jumpnav");
+  const fab = document.getElementById("fab-top");
+  if (!nav || !fab) return;
+  if (view !== "kalkulator") { fab.hidden = true; return; }
+  const y = window.scrollY || document.documentElement.scrollTop || 0;
+  fab.hidden = y <= 80;
+  // Bagian aktif: bagian terakhir yang puncaknya sudah melewati 120px dari atas viewport.
+  let cur = JUMP_SECTIONS[0];
+  for (const id of JUMP_SECTIONS) {
+    const el = document.getElementById(id);
+    if (el && el.getBoundingClientRect().top <= 120) cur = id;
+  }
+  nav.querySelectorAll("[data-jump]").forEach((b) => b.classList.toggle("active", b.dataset.jump === cur));
+}
+let jumpNavBound = false;
+function bindJumpNav() {
+  if (jumpNavBound) return; jumpNavBound = true;
+  const nav = document.getElementById("jumpnav");
+  const fab = document.getElementById("fab-top");
+  if (nav) nav.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => jumpToSection(b.dataset.jump)));
+  if (fab) fab.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  window.addEventListener("scroll", updateJumpNav, { passive: true });
+}
+bindJumpNav();
+
 // ---- form state (angka disimpan sebagai teks agar "81,66" bisa diketik) ----
 // Status Kelulusan: nilai tersimpan tetap satu teks (payload.statusManual).
 // Di formulir ia dipecah jadi pilihan dropdown (statusSelect) dan isian
@@ -167,6 +201,7 @@ function renderKalkulator() {
   <p class="dim">Isi nilai dari blangko kelima penguji dan data transkrip sementara — nilai skripsi dan IPK terhitung otomatis. Semua bawaan sudah terisi, langsung bisa dipakai.</p>
   ${Math.abs(wTotal - 100) > 0.001 ? `<p class="warn">Perhatian: total bobot komponen di Pengaturan saat ini ${KM.fmtTrim(wTotal)}%, bukan 100%.</p>` : ""}
   ${error ? `<p class="warn err" role="alert">${esc(error)}</p>` : ""}${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}
+  <section id="sec-mahasiswa" class="jumpsec">
   <h2>Data mahasiswa</h2>
   <div class="grid g2">
     ${field("Nama mahasiswa", inp("f-studentName", F.studentName, 'placeholder="Nama lengkap mahasiswa"'))}
@@ -193,15 +228,6 @@ function renderKalkulator() {
     </div>
     <div style="grid-column:1/-1">${field("Judul skripsi", `<textarea class="inp" id="f-thesisTitle" rows="2" placeholder="Judul skripsi yang diujikan">${esc(F.thesisTitle)}</textarea>`)}</div>
   </div>
-  <h2>Tim Penguji</h2>
-  <p class="dim">Set nama tim dan kehadiran sekali di sini — blangko nilai di bawah otomatis mengikuti: penguji yang hadir blangkonya langsung siap diisi, yang tidak hadir blangkonya tertutup dan tidak ikut dihitung. Ketik beberapa huruf, saran nama muncul: dosen untuk Ketua/Penguji/Pembimbing, tendik untuk Sekretaris dan Pelaksana. Sekretaris dan Pelaksana tidak memberi nilai, jadi tidak ada set kehadiran untuk mereka.</p>
-  <p class="notice" role="status">Kehadiran penguji pemberi nilai: <strong>${presentNow} dari ${F.examiners.length} hadir</strong>${absentNow.length ? ` — tidak hadir: ${esc(absentNow.join(", "))}` : ""}</p>
-  <div class="grid g2">
-    ${teamExaminerField(0, "f-teamKetua", "Ketua Penguji", F.teamKetua)}
-    ${teamField("f-teamSekretaris", "Sekretaris (tidak memberi nilai)", F.teamSekretaris, "daftar-tendik", "Daftar Tendik")}
-    ${F.examiners.filter((e) => e.role !== "Ketua Sidang").map((e) => teamExaminerField(F.examiners.indexOf(e), "f-exname-" + F.examiners.indexOf(e), e.role, e.name)).join("")}
-    ${teamField("f-teamPelaksana", "Pelaksana (tidak memberi nilai)", F.teamPelaksana, "daftar-tendik", "Daftar Tendik")}
-  </div>
   <h2>Transkrip nilai sementara</h2>
   <div class="grid g2">
     ${field("JNTS (Jumlah Nilai Teori Sementara)", inp("f-jnts", F.jnts, 'inputmode="decimal" placeholder="Contoh: 526"'))}
@@ -212,10 +238,26 @@ function renderKalkulator() {
     <p class="dim">Nilai ini sama di semua blangko, cukup dientri di sini. Otomatis dipakai pada baris Komprehensif (bobot ${KM.fmtTrim(comp.weight)}%) di kelima blangko.</p>
     <div class="row"><div style="width:180px">${field("Nilai Komprehensif", inp("f-comprehensiveScore", F.comprehensiveScore, 'inputmode="decimal" placeholder="Contoh: 81,66"'))}</div>
     <p class="dim">Hasil tertimbang di tiap blangko: <strong class="tnum">${KM.fmtTrim(compRes)}</strong>${compVal != null ? ` (${KM.fmtTrim(compVal)} × ${KM.fmtTrim(comp.weight)}%)` : ""}</p></div></div>` : ""}
+  </section>
+  <section id="sec-tim" class="jumpsec">
+  <h2>Tim Penguji</h2>
+  <p class="dim">Set nama tim dan kehadiran sekali di sini — blangko nilai di bawah otomatis mengikuti: penguji yang hadir blangkonya langsung siap diisi, yang tidak hadir blangkonya tertutup dan tidak ikut dihitung. Ketik beberapa huruf, saran nama muncul: dosen untuk Ketua/Penguji/Pembimbing, tendik untuk Sekretaris dan Pelaksana. Sekretaris dan Pelaksana tidak memberi nilai, jadi tidak ada set kehadiran untuk mereka.</p>
+  <p class="notice" role="status">Kehadiran penguji pemberi nilai: <strong>${presentNow} dari ${F.examiners.length} hadir</strong>${absentNow.length ? ` — tidak hadir: ${esc(absentNow.join(", "))}` : ""}</p>
+  <div class="grid g2">
+    ${teamExaminerField(0, "f-teamKetua", "Ketua Penguji", F.teamKetua)}
+    ${teamField("f-teamSekretaris", "Sekretaris (tidak memberi nilai)", F.teamSekretaris, "daftar-tendik", "Daftar Tendik")}
+    ${F.examiners.filter((e) => e.role !== "Ketua Sidang").map((e) => teamExaminerField(F.examiners.indexOf(e), "f-exname-" + F.examiners.indexOf(e), e.role, e.name)).join("")}
+    ${teamField("f-teamPelaksana", "Pelaksana (tidak memberi nilai)", F.teamPelaksana, "daftar-tendik", "Daftar Tendik")}
+  </div>
+  </section>
+  <section id="sec-blangko" class="jumpsec">
   <h2>Blangko tim penguji</h2>
   <p class="dim">Kehadiran diatur di bagian Tim Penguji di atas dan blangko ini mengikutinya otomatis. Penguji yang tidak hadir blangkonya tertutup dan tidak ikut dihitung — bukan dihitung nol.</p>
   <div class="grid g2">${F.examiners.map((e, idx) => examinerCard(e, idx, c.examiners[idx], ci)).join("")}</div>
+  </section>
+  <section id="sec-hasil" class="jumpsec">
   ${renderHasil(c, sug)}
+  </section>
   <div class="row" style="margin-top:16px">
     <button type="button" class="btn primary" id="btn-save">Simpan rekap</button>
     <button type="button" class="btn" id="btn-copy">Salin ringkasan</button>
@@ -587,9 +629,14 @@ function fillDatalists() {
 }
 function render() {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
+  const onKalk = view === "kalkulator";
+  document.body.classList.toggle("has-jumpnav", onKalk);
+  const nav = document.getElementById("jumpnav");
+  if (nav) nav.hidden = !onKalk;
   if (view === "kalkulator") renderKalkulator();
   else if (view === "riwayat") renderRiwayat();
   else renderPengaturan();
+  updateJumpNav();
 }
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { if (view === "kalkulator" && t.dataset.view !== "kalkulator") { try { captureForm(); } catch {} } view = t.dataset.view; notice = ""; error = ""; render(); }));
 document.getElementById("btn-fullpage").addEventListener("click", () => {
