@@ -11,6 +11,43 @@ const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&":
 const raw = (n) => (n == null || n === "" ? "" : String(n).replace(".", ","));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+// ---- umpan balik aksi: spinner di tombol + toast ----
+// Toast hidup di luar #app (render() mengganti isi #app), jadi tidak ikut terhapus.
+let toastTimer = null, toastHideTimer = null;
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  if (!t) return;
+  t.textContent = msg;
+  t.hidden = false;
+  void t.offsetWidth;
+  t.classList.add("show");
+  clearTimeout(toastTimer); clearTimeout(toastHideTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove("show");
+    toastHideTimer = setTimeout(() => { t.hidden = true; }, 200);
+  }, 3000);
+}
+// Nonaktifkan tombol + tampilkan spinner selama aksi berjalan (min. 300 mdtk
+// supaya sempat terlihat), lalu kembalikan tombol seperti semula. Satu jeda
+// paint sebelum kerja dimulai supaya spinner sempat tampil.
+async function withBusy(btn, busyText, fn) {
+  if (!btn) return fn();
+  const orig = btn.innerHTML;
+  const started = Date.now();
+  btn.disabled = true;
+  btn.classList.add("busy");
+  btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${esc(busyText)}`;
+  await Promise.resolve();
+  try { return await fn(); }
+  finally {
+    const elapsed = Date.now() - started;
+    if (elapsed < 300) await new Promise((r) => setTimeout(r, 300 - elapsed));
+    btn.disabled = false;
+    btn.classList.remove("busy");
+    btn.innerHTML = orig;
+  }
+}
+
 // ---- form state (angka disimpan sebagai teks agar "81,66" bisa diketik) ----
 // Status Kelulusan: nilai tersimpan tetap satu teks (payload.statusManual).
 // Di formulir ia dipecah jadi pilihan dropdown (statusSelect) dan isian
@@ -296,29 +333,38 @@ function bindKalkulator() {
     notice = `Status “${v}” tersimpan ke daftar pilihan Status Kelulusan dan langsung terpilih.`; error = "";
     render();
   });
-  document.getElementById("btn-save").addEventListener("click", saveRecap);
-  document.getElementById("btn-copy").addEventListener("click", async () => {
+  document.getElementById("btn-save").addEventListener("click", (ev) => withBusy(ev.currentTarget, "Menyimpan…", async () => {
+    if (await saveRecap()) showToast("Rekap tersimpan");
+    else if (error) showToast(error);
+  }));
+  document.getElementById("btn-copy").addEventListener("click", (ev) => withBusy(ev.currentTarget, "Menyalin…", async () => {
     captureForm(); const p = formToPayload(F); const text = KM.recapText(p, KM.computeRecap(p, S), S);
-    try { await navigator.clipboard.writeText(text); notice = "Ringkasan rekap tersalin."; error = ""; render(); }
-    catch { document.getElementById("copybox").innerHTML = `<div style="margin-top:12px"><label class="lbl">Ringkasan rekap (salin manual)</label><textarea class="inp copybox" rows="12" readonly>${esc(text)}</textarea></div>`; }
-  });
+    try { await navigator.clipboard.writeText(text); notice = "Ringkasan rekap tersalin."; error = ""; render(); showToast("Ringkasan tersalin"); }
+    catch { document.getElementById("copybox").innerHTML = `<div style="margin-top:12px"><label class="lbl">Ringkasan rekap (salin manual)</label><textarea class="inp copybox" rows="12" readonly>${esc(text)}</textarea></div>`; showToast("Ringkasan siap disalin manual"); }
+  }));
   let armEx = false, armReset = false;
   document.getElementById("btn-example").addEventListener("click", (ev) => {
     if (!armEx) { armEx = true; ev.target.textContent = "Ketuk lagi untuk mengganti isi formulir"; return; }
-    F = payloadToForm(KM.examplePayload(S)); editingId = null; notice = "Contoh terverifikasi dimuat: Fajri Munawir — hasil seharusnya 80,64 (A), bobot 24, IPK 3,77, Sangat Memuaskan, Status Kelulusan: Lulus. Ketuk Reset / Bersihkan untuk membatalkannya."; error = ""; render();
+    withBusy(ev.currentTarget, "Memuat contoh…", async () => {
+      F = payloadToForm(KM.examplePayload(S)); editingId = null; notice = "Contoh terverifikasi dimuat: Fajri Munawir — hasil seharusnya 80,64 (A), bobot 24, IPK 3,77, Sangat Memuaskan, Status Kelulusan: Lulus. Ketuk Reset / Bersihkan untuk membatalkannya."; error = ""; render();
+      showToast("Contoh dimuat");
+    });
   });
   document.getElementById("btn-reset").addEventListener("click", (ev) => {
     captureForm();
     if (formIsDirty() && !armReset) { armReset = true; ev.target.textContent = "Ada isian belum disimpan — ketuk lagi untuk tetap membersihkan"; return; }
-    F = payloadToForm(KM.emptyPayload(S)); editingId = null; notice = "Formulir dibersihkan — kembali ke keadaan awal. Contoh dan isian sebelumnya sudah dibatalkan."; error = ""; render();
+    withBusy(ev.currentTarget, "Membersihkan…", async () => {
+      F = payloadToForm(KM.emptyPayload(S)); editingId = null; notice = "Formulir dibersihkan — kembali ke keadaan awal. Contoh dan isian sebelumnya sudah dibatalkan."; error = ""; render();
+      showToast("Formulir dibersihkan");
+    });
   });
 }
 async function saveRecap() {
   captureForm(); syncExaminerNames();
   const p = formToPayload(F); const c = KM.computeRecap(p, S);
-  if (!p.studentName) { error = "Nama mahasiswa wajib diisi sebelum rekap disimpan."; render(); return; }
-  if (c.thesisScore == null) { error = "Lengkapi nilai semua penguji yang hadir dulu agar nilai skripsi terhitung."; render(); return; }
-  if (c.ipk == null) { error = "Isi JNTS dan JSKSS dari transkrip sementara agar IPK akhir terhitung."; render(); return; }
+  if (!p.studentName) { error = "Nama mahasiswa wajib diisi sebelum rekap disimpan."; render(); return false; }
+  if (c.thesisScore == null) { error = "Lengkapi nilai semua penguji yang hadir dulu agar nilai skripsi terhitung."; render(); return false; }
+  if (c.ipk == null) { error = "Isi JNTS dan JSKSS dari transkrip sementara agar IPK akhir terhitung."; render(); return false; }
   const rec = { id: editingId || uid(), savedAt: new Date().toISOString(), payload: p, computed: c };
   const i = recaps.findIndex((r) => r.id === rec.id);
   if (i >= 0) recaps[i] = rec; else recaps.unshift(rec);
@@ -326,6 +372,7 @@ async function saveRecap() {
   await KMStore.saveRecaps(recaps);
   error = ""; notice = i >= 0 ? "Rekap diperbarui dan tersimpan lokal." : "Rekap tersimpan lokal di Riwayat.";
   render();
+  return true;
 }
 
 // ---- render: Riwayat ----
@@ -456,7 +503,7 @@ async function persistSettings(msg) { captureSettings(); S.lecturers = S.lecture
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function bindPengaturan() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
-  on("btn-settings-save", () => persistSettings());
+  on("btn-settings-save", (ev) => withBusy(ev.currentTarget, "Menyimpan…", async () => { await persistSettings(); showToast("Pengaturan tersimpan"); }));
   on("btn-settings-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan bawaan"; return; } S = KM.mergeSettings(null); await KMStore.saveSettings(S); fillDatalists(); notice = "Aturan bawaan FUSA dipulihkan."; error = ""; render(); });
   on("btn-status-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan daftar status bawaan"; return; } captureSettings(); S.graduationStatuses = KM.DEFAULT_GRADUATION_STATUSES.slice(); await KMStore.saveSettings(S); notice = "Daftar Status Kelulusan dikembalikan ke bawaan."; error = ""; render(); });
   on("btn-comp-add", async () => { captureSettings(); S.components.push({ name: "Komponen baru", weight: 0 }); await KMStore.saveSettings(S); render(); });
@@ -509,12 +556,13 @@ function bindPengaturan() {
       document.getElementById("xlsx-apply-tambah").addEventListener("click", () => apply(false));
     } catch (e) { document.getElementById("xlsx-prev").innerHTML = `<p class="warn err">Berkas tidak terbaca: ${esc(e.message || e)}</p>`; }
   });
-  on("btn-backup", () => download("cadangan-kalkulator-munaqasyah.json", new Blob([JSON.stringify({ settings: S, recaps }, null, 2)], { type: "application/json" })));
-  on("btn-restore", async () => {
-    const f = document.getElementById("file-backup").files[0]; if (!f) return;
-    try { const data = JSON.parse(await f.text()); if (data.settings) { S = KM.mergeSettings(data.settings); await KMStore.saveSettings(S); } if (Array.isArray(data.recaps)) { recaps = data.recaps; await KMStore.saveRecaps(recaps); } fillDatalists(); notice = "Cadangan dipulihkan."; error = ""; render(); }
-    catch (e) { error = "Berkas cadangan tidak terbaca."; render(); }
-  });
+  on("btn-backup", (ev) => withBusy(ev.currentTarget, "Mengekspor…", async () => { download("cadangan-kalkulator-munaqasyah.json", new Blob([JSON.stringify({ settings: S, recaps }, null, 2)], { type: "application/json" })); showToast("Cadangan diekspor"); }));
+  on("btn-restore", (ev) => withBusy(ev.currentTarget, "Mengimpor…", async () => {
+    const f = document.getElementById("file-backup").files[0];
+    if (!f) { showToast("Pilih berkas cadangan (.json) dulu."); return; }
+    try { const data = JSON.parse(await f.text()); if (data.settings) { S = KM.mergeSettings(data.settings); await KMStore.saveSettings(S); } if (Array.isArray(data.recaps)) { recaps = data.recaps; await KMStore.saveRecaps(recaps); } fillDatalists(); notice = "Cadangan dipulihkan."; error = ""; render(); showToast("Cadangan diimpor"); }
+    catch (e) { error = "Berkas cadangan tidak terbaca."; render(); showToast("Berkas cadangan tidak terbaca."); }
+  }));
 }
 // ---- utama ----
 function fillDatalists() {
