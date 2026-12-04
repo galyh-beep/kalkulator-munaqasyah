@@ -44,8 +44,8 @@ kode apa pun.
   atau kembalikan ke bawaan), ikut tersimpan dalam sheet konfigurasi
   (.xlsx), dan ikut tersinkron ke Sheet database di Drive bila
   terhubung.
-- Ketuk **Muat contoh terverifikasi** untuk mencoba contoh Fajri Munawir:
-  hasilnya harus **80,64 (A), bobot 24, IPK 3,77, Sangat Memuaskan**,
+- Ketuk **Muat contoh** untuk mencoba contoh fiktif (Mahasiswa Contoh):
+  hasilnya harus **80,00 (A), bobot 24, IPK 3,64, Cum Laude**,
   dengan Status Kelulusan **Lulus**.
 - Ketuk **Reset / Bersihkan** di sampingnya untuk membatalkan contoh itu
   dan mengosongkan seluruh formulir kembali ke keadaan awal. Bila ada

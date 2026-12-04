@@ -1,17 +1,23 @@
 "use strict";
 /* Mesin hitung Kalkulator Munaqasyah — sama dengan versi web.
-   Terverifikasi pada contoh Fajri Munawir: 79 + 78,70 + 79,85 + 83 + 82,65
-   = 403,20 / 5 = 80,64 (A), bobot 4 x 6 = 24, teori 526 + 24 = 550,
-   SKS 140 + 6 = 146, IPK 550 / 146 = 3,77, yudisium Sangat Memuaskan. */
+   Terverifikasi pada contoh fiktif: 80 + 78 + 82 + 79 + 81
+   = 400 / 5 = 80,00 (A), bobot 4 x 6 = 24, teori 500 + 24 = 524,
+   SKS 138 + 6 = 144, IPK 524 / 144 = 3,64, yudisium Cum Laude. */
 const KM = (() => {
-  const DEFAULT_LECTURERS = [
+  // Daftar bawaan fiktif (tanpa nama asli).
+  const DEFAULT_LECTURERS = ["Dosen 1", "Dosen 2", "Dosen 3", "Dosen 4", "Dosen 5"];
+  const DEFAULT_TENDIK = ["Tendik 1", "Tendik 2"];
+  // Daftar bawaan lama (nama asli) — hanya dipakai untuk migrasi baca di
+  // mergeSettings: bila pengaturan tersimpan persis sama dengan daftar lama
+  // ini, diganti ke daftar fiktif di atas. Tidak pernah ditampilkan.
+  const LEGACY_LECTURERS = [
     "Mohd. Kailani, M.Ud.",
     "Drs. H. Abdul Latif, M.Ag.",
     "Sajida Putri, S.Ud., M.Hum.",
     "Dr. H. Izzat M. Daud, Lc., M.A.",
     "Muhammad Syachrofi, M.Ag.",
   ];
-  const DEFAULT_TENDIK = ["Ardiansah, S.Hum.", "Yuda Dasril Ilpat, S.Pd."];
+  const LEGACY_TENDIK = ["Ardiansah, S.Hum.", "Yuda Dasril Ilpat, S.Pd."];
   // Pilihan Status Kelulusan bawaan. "Lainnya" bukan isi daftar ini — itu
   // pilihan tetap di dropdown yang membuka isian tulis sendiri.
   const DEFAULT_GRADUATION_STATUSES = ["Lulus", "Tidak Lulus", "Lulus dengan Perbaikan", "Ujian diulang karena tidak memenuhi syarat"];
@@ -182,23 +188,26 @@ const KM = (() => {
   }
   function examplePayload(s) {
     const base = emptyPayload(s);
-    const totals = { "Ketua Sidang": 79, "Penguji I": 78.7, "Penguji II": 79.85, "Pembimbing I": 83 };
-    const names = { "Ketua Sidang": "Mohd. Kailani, M.Ud.", "Penguji I": "Drs. H. Abdul Latif, M.Ag.", "Penguji II": "Sajida Putri, S.Ud., M.Hum.", "Pembimbing I": "Dr. H. Izzat M. Daud, Lc., M.A." };
+    // Contoh fiktif (bukan data mahasiswa asli) — dipakai tombol "Muat contoh".
+    const names = { "Ketua Sidang": "Dosen Contoh 1", "Penguji I": "Dosen Contoh 2", "Penguji II": "Dosen Contoh 3", "Pembimbing I": "Dosen Contoh 4", "Pembimbing II": "Dosen Contoh 5" };
+    const scores = {
+      "Ketua Sidang": { "Isi": 80, "Bentuk dan Metodologi": 80, "Cara Mempertahankan": 80, "Penyajian Bahasa": 80, "Komprehensif": 80 },
+      "Penguji I": { "Isi": 80, "Bentuk dan Metodologi": 80, "Cara Mempertahankan": 75, "Penyajian Bahasa": 70, "Komprehensif": 80 },
+      "Penguji II": { "Isi": 80, "Bentuk dan Metodologi": 85, "Cara Mempertahankan": 85, "Penyajian Bahasa": 80, "Komprehensif": 80 },
+      "Pembimbing I": { "Isi": 80, "Bentuk dan Metodologi": 80, "Cara Mempertahankan": 80, "Penyajian Bahasa": 70, "Komprehensif": 80 },
+      "Pembimbing II": { "Isi": 80, "Bentuk dan Metodologi": 82, "Cara Mempertahankan": 82, "Penyajian Bahasa": 82, "Komprehensif": 80 },
+    };
     return { ...base,
-      studentName: "Fajri Munawir", nim: "306220041",
-      thesisTitle: "Analisis Sanad dan Matan Hadis Tentang Keutamaan Ta'dib Anak Serta Pemahamannya Melalui Pendekatan Kontekstual M. Syudi Ismail",
-      examDate: "2026-12-02", examTime: "08:30 - 09:45 WIB", place: "Muaro Jambi",
-      studyProgram: "Ilmu Hadis", semester: 9, semesterParity: "ganjil", academicYear: "2026/2027",
-      team: { ketua: "Mohd. Kailani, M.Ud.", sekretaris: "Ardiansah, S.Hum.", pelaksana: "Yuda Dasril Ilpat, S.Pd." },
-      jnts: 526, jskss: 140, thesisCredits: s.thesisCredits, comprehensiveScore: 81.66,
-      yudisium: "Sangat Memuaskan",
+      studentName: "Mahasiswa Contoh", nim: "000000000",
+      thesisTitle: "Contoh Judul Skripsi",
+      examDate: "2026-12-01", examTime: "08:00 - 09:30 WIB", place: "Ruang Sidang Fakultas",
+      studyProgram: "Ilmu Hadis", semester: 7, semesterParity: "ganjil", academicYear: "2026/2027",
+      team: { ketua: "Dosen Contoh 1", sekretaris: "Tendik Contoh 1", pelaksana: "Tendik Contoh 2" },
+      jnts: 500, jskss: 138, thesisCredits: s.thesisCredits, comprehensiveScore: 80,
+      yudisium: "Cum Laude",
       statusManual: "Lulus",
-      yudisiumCheck: { ...EMPTY_YUDISIUM_CHECK, semesters: 9 },
-      examiners: base.examiners.map((ex) => {
-        if (ex.role === "Pembimbing II") return { ...ex, name: "Muhammad Syachrofi, M.Ag.", scores: s.components.map((c) => c.name === "Isi" ? 84 : c.name === "Bentuk dan Metodologi" ? 85 : c.name === "Cara Mempertahankan" ? 80 : c.name === "Penyajian Bahasa" ? 80 : c.name === "Komprehensif" ? 81.66 : null) };
-        const t = totals[ex.role]; if (t == null) return ex;
-        return { ...ex, name: names[ex.role] || ex.name, mode: "total", directTotal: t };
-      }) };
+      yudisiumCheck: { ...EMPTY_YUDISIUM_CHECK, semesters: 7 },
+      examiners: base.examiners.map((ex) => ({ ...ex, name: names[ex.role] || ex.name, mode: "components", scores: s.components.map((c) => { const v = (scores[ex.role] || {})[c.name]; return v != null ? v : null; }) })) };
   }
   function formatTanggal(iso) {
     if (!iso) return "";
@@ -244,6 +253,12 @@ const KM = (() => {
     if (!raw || typeof raw !== "object") return base;
     const out = { ...base, ...raw };
     out.yudisiumRules = { ...base.yudisiumRules, ...(raw.yudisiumRules || {}) };
+    // Migrasi daftar bawaan lama (nama asli) ke daftar fiktif: hanya bila
+    // daftar tersimpan persis sama dengan bawaan lama. Daftar yang sudah
+    // diubah pengguna tidak disentuh. Daftar Prodi tidak ikut migrasi.
+    const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
+    if (sameList(out.lecturers, LEGACY_LECTURERS)) out.lecturers = base.lecturers.slice();
+    if (sameList(out.tendikList, LEGACY_TENDIK)) out.tendikList = base.tendikList.slice();
     // Daftar status dari penyimpanan lama bisa belum ada / rusak: jaga agar
     // selalu berupa daftar teks tidak kosong, kalau tidak pakai bawaan.
     const gs = Array.isArray(out.graduationStatuses) ? out.graduationStatuses.map((x) => String(x == null ? "" : x).trim()).filter(Boolean) : [];

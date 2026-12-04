@@ -82,7 +82,7 @@ function bindJumpNav() {
 }
 bindJumpNav();
 
-// ---- form state (angka disimpan sebagai teks agar "81,66" bisa diketik) ----
+// ---- form state (angka disimpan sebagai teks agar "82,50" bisa diketik) ----
 // Status Kelulusan: nilai tersimpan tetap satu teks (payload.statusManual).
 // Di formulir ia dipecah jadi pilihan dropdown (statusSelect) dan isian
 // tulis sendiri (statusCustom) yang muncul bila "lainnya" dipilih.
@@ -197,7 +197,7 @@ function renderKalkulator() {
   const absentNow = F.examiners.filter((e) => !e.present).map((e) => e.role);
   $app.innerHTML = `
   <h1>Hitung nilai munaqasyah</h1>
-  <p class="dim">Isi nilai dari blangko kelima penguji dan data transkrip sementara — nilai skripsi dan IPK terhitung otomatis. Semua bawaan sudah terisi, langsung bisa dipakai.</p>
+  <p class="dim">Isi nilai dari blangko kelima penguji dan data transkrip sementara — nilai skripsi dan IPK terhitung otomatis. Formulir terbuka kosong; isi dari awal.</p>
   ${Math.abs(wTotal - 100) > 0.001 ? `<p class="warn">Perhatian: total bobot komponen di Pengaturan saat ini ${KM.fmtTrim(wTotal)}%, bukan 100%.</p>` : ""}
   ${error ? `<p class="warn err" role="alert">${esc(error)}</p>` : ""}${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}
   <section id="sec-mahasiswa" class="jumpsec">
@@ -222,20 +222,20 @@ function renderKalkulator() {
     </div>
     ${field("Hari, tanggal sidang", inp("f-examDate", F.examDate, 'type="date"') + (F.examDate ? `<p class="dim small" style="margin:4px 0 0">${esc(KM.formatTanggal(F.examDate))}</p>` : ""))}
     <div class="grid g2">
-      ${field("Jam", inp("f-examTime", F.examTime, 'placeholder="08:30 - 09:45 WIB"'))}
-      ${field("Tempat", inp("f-place", F.place, 'placeholder="Muaro Jambi"'))}
+      ${field("Jam", inp("f-examTime", F.examTime, 'placeholder="Contoh: 08:00 - 09:30 WIB"'))}
+      ${field("Tempat", inp("f-place", F.place, 'placeholder="Contoh: Ruang sidang fakultas"'))}
     </div>
     <div style="grid-column:1/-1">${field("Judul skripsi", `<textarea class="inp" id="f-thesisTitle" rows="2" placeholder="Judul skripsi yang diujikan">${esc(F.thesisTitle)}</textarea>`)}</div>
   </div>
   <h2>Transkrip nilai sementara</h2>
   <div class="grid g2">
-    ${field("JNTS (Jumlah Nilai Teori Sementara)", inp("f-jnts", F.jnts, 'inputmode="decimal" placeholder="Contoh: 526"'))}
-    ${field("JSKSS (Jumlah SKS Sementara)", inp("f-jskss", F.jskss, 'inputmode="decimal" placeholder="Contoh: 140"'))}
+    ${field("JNTS (Jumlah Nilai Teori Sementara)", inp("f-jnts", F.jnts, 'inputmode="decimal" placeholder="Contoh: 500"'))}
+    ${field("JSKSS (Jumlah SKS Sementara)", inp("f-jskss", F.jskss, 'inputmode="decimal" placeholder="Contoh: 138"'))}
     ${field("SKS tugas akhir (skripsi)", inp("f-thesisCredits", F.thesisCredits, 'inputmode="decimal"'), `Bawaan dari Pengaturan: ${KM.fmtTrim(S.thesisCredits)} SKS.${c.provisionalIpk != null ? ` IPK sementara: ${KM.fmt(c.provisionalIpk, S.ipkDecimals)}.` : ""}`)}
   </div>
   ${comp ? `<div class="card"><h3 style="margin-top:0">Nilai Komprehensif — diisi satu kali</h3>
     <p class="dim">Nilai ini sama di semua blangko, cukup dientri di sini. Otomatis dipakai pada baris Komprehensif (bobot ${KM.fmtTrim(comp.weight)}%) di kelima blangko.</p>
-    <div class="row"><div style="width:180px">${field("Nilai Komprehensif", inp("f-comprehensiveScore", F.comprehensiveScore, 'inputmode="decimal" placeholder="Contoh: 81,66"'))}</div>
+    <div class="row"><div style="width:180px">${field("Nilai Komprehensif", inp("f-comprehensiveScore", F.comprehensiveScore, 'inputmode="decimal" placeholder="Contoh: 80,00"'))}</div>
     <p class="dim">Hasil tertimbang di tiap blangko: <strong class="tnum">${KM.fmtTrim(compRes)}</strong>${compVal != null ? ` (${KM.fmtTrim(compVal)} × ${KM.fmtTrim(comp.weight)}%)` : ""}</p></div></div>` : ""}
   </section>
   <section id="sec-tim" class="jumpsec">
@@ -260,7 +260,7 @@ function renderKalkulator() {
   <div class="row" style="margin-top:16px">
     <button type="button" class="btn primary" id="btn-save">Simpan rekap</button>
     <button type="button" class="btn" id="btn-copy">Salin ringkasan</button>
-    <button type="button" class="btn" id="btn-example">Muat contoh terverifikasi</button>
+    <button type="button" class="btn" id="btn-example">Muat contoh</button>
     <button type="button" class="btn danger" id="btn-reset">Reset / Bersihkan</button>
   </div>
   <p class="dim small" style="margin:6px 0 0">Reset / Bersihkan membatalkan contoh yang dimuat dan mengosongkan seluruh formulir kembali ke keadaan awal. Bila ada isian yang belum disimpan, tombol meminta satu ketuk lagi sebagai konfirmasi sebelum membersihkan.</p>
@@ -388,7 +388,7 @@ function bindKalkulator() {
   document.getElementById("btn-example").addEventListener("click", (ev) => {
     if (!armEx) { armEx = true; ev.target.textContent = "Ketuk lagi untuk mengganti isi formulir"; return; }
     withBusy(ev.currentTarget, "Memuat contoh…", async () => {
-      F = payloadToForm(KM.examplePayload(S)); editingId = null; notice = "Contoh terverifikasi dimuat: Fajri Munawir — hasil seharusnya 80,64 (A), bobot 24, IPK 3,77, Sangat Memuaskan, Status Kelulusan: Lulus. Ketuk Reset / Bersihkan untuk membatalkannya."; error = ""; render();
+      F = payloadToForm(KM.examplePayload(S)); editingId = null; notice = "Contoh dimuat: Mahasiswa Contoh — hasil seharusnya 80,00 (A), bobot 24, IPK 3,64, Cum Laude, Status Kelulusan: Lulus. Ketuk Reset / Bersihkan untuk membatalkannya."; error = ""; render();
       showToast("Contoh dimuat");
     });
   });
