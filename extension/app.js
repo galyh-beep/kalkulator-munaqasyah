@@ -90,6 +90,12 @@ bindJumpNav();
 function statusOptions() { return Array.isArray(S.graduationStatuses) && S.graduationStatuses.length ? S.graduationStatuses : KM.DEFAULT_GRADUATION_STATUSES; }
 function statusSelectOf(v) { const t = String(v || "").trim(); if (!t) return ""; return statusOptions().includes(t) ? t : "lainnya"; }
 function statusCustomOf(v) { const t = String(v || "").trim(); if (!t || statusOptions().includes(t)) return ""; return t; }
+// Program studi memakai pola yang sama: payload.studyProgram tetap satu teks,
+// di formulir dipecah jadi studyProgramSelect + studyProgramCustom agar
+// prodi yang belum ada di daftar bisa langsung ditulis bebas.
+function studyProgramOptions() { return Array.isArray(S.studyPrograms) ? S.studyPrograms : []; }
+function studyProgramSelectOf(v) { const t = String(v || "").trim(); if (!t) return ""; return studyProgramOptions().includes(t) ? t : "lainnya"; }
+function studyProgramCustomOf(v) { const t = String(v || "").trim(); if (!t || studyProgramOptions().includes(t)) return ""; return t; }
 function payloadToForm(p) {
   let shared = p.comprehensiveScore != null ? p.comprehensiveScore : null;
   if (shared == null) { const ci = KM.comprehensiveIndex(S); if (ci >= 0) for (const e of p.examiners) { if (e.scores[ci] != null) { shared = e.scores[ci]; break; } } }
@@ -100,7 +106,8 @@ function payloadToForm(p) {
   return {
     studentName: p.studentName || "", nim: p.nim || "", thesisTitle: p.thesisTitle || "",
     examDate: p.examDate || "", examTime: p.examTime || "", place: p.place || "",
-    studyProgram: p.studyProgram || "",
+    studyProgramSelect: studyProgramSelectOf(p.studyProgram || ""),
+    studyProgramCustom: studyProgramCustomOf(p.studyProgram || ""),
     semesterSelect: sem == null ? "" : isPreset ? String(sem) : "lainnya",
     semesterCustom: sem == null || isPreset ? "" : String(sem),
     semesterParity: p.semesterParity || "",
@@ -131,7 +138,7 @@ function formToPayload(f) {
   return {
     studentName: f.studentName.trim(), nim: f.nim.trim(), thesisTitle: f.thesisTitle.trim(),
     examDate: f.examDate, examTime: f.examTime.trim(), place: f.place.trim(),
-    studyProgram: f.studyProgram.trim(), semester, semesterParity: f.semesterParity,
+    studyProgram: f.studyProgramSelect === "lainnya" ? f.studyProgramCustom.trim() : (f.studyProgramSelect || ""), semester, semesterParity: f.semesterParity,
     academicYear: f.academicYearSelect === "lainnya" ? f.academicYearCustom.trim() : f.academicYearSelect,
     team: { ketua: f.teamKetua.trim(), sekretaris: f.teamSekretaris.trim(), pelaksana: f.teamPelaksana.trim() },
     jnts: KM.parseNum(f.jnts), jskss: KM.parseNum(f.jskss), thesisCredits: KM.parseNum(f.thesisCredits),
@@ -191,7 +198,9 @@ function renderKalkulator() {
   const compVal = KM.parseNum(F.comprehensiveScore);
   const compRes = compVal != null && comp ? (compVal * comp.weight) / 100 : null;
   const wTotal = S.components.reduce((a, x) => a + x.weight, 0);
-  const prodiOpts = [...S.studyPrograms]; if (F.studyProgram && !prodiOpts.includes(F.studyProgram)) prodiOpts.push(F.studyProgram);
+  const prodiOpts = [...studyProgramOptions()];
+  if (F.studyProgramSelect && F.studyProgramSelect !== "lainnya" && !prodiOpts.includes(F.studyProgramSelect)) prodiOpts.push(F.studyProgramSelect);
+  const prodiCustomKnown = F.studyProgramCustom.trim() !== "" && prodiOpts.some((n) => n.toLowerCase() === F.studyProgramCustom.trim().toLowerCase());
   const semNum = semesterNumber();
   const sug = c.yudisiumSuggestion;
   const presentNow = F.examiners.filter((e) => e.present).length;
@@ -206,7 +215,7 @@ function renderKalkulator() {
   <div class="grid g2">
     ${field("Nama mahasiswa", inp("f-studentName", F.studentName, 'placeholder="Nama lengkap mahasiswa"'))}
     ${field("NIM", inp("f-nim", F.nim, 'placeholder="Nomor induk mahasiswa"'))}
-    ${field("Program studi", `<select class="inp" id="f-studyProgram"><option value="">— Pilih program studi —</option>${prodiOpts.map((p) => `<option ${p === F.studyProgram ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`, "Daftar prodi dikelola di Pengaturan.")}
+    ${field("Program studi", `<select class="inp" id="f-studyProgramSelect"><option value="" ${F.studyProgramSelect === "" ? "selected" : ""}>— Pilih program studi —</option>${prodiOpts.map((p) => `<option value="${esc(p)}" ${p === F.studyProgramSelect ? "selected" : ""}>${esc(p)}</option>`).join("")}<option value="lainnya" ${F.studyProgramSelect === "lainnya" ? "selected" : ""}>Lainnya (tulis sendiri)</option></select>` + (F.studyProgramSelect === "lainnya" ? inp("f-studyProgramCustom", F.studyProgramCustom, 'placeholder="Tulis nama program studi, misal Hukum Ekonomi Syariah" style="margin-top:8px"') + (F.studyProgramCustom.trim() && !prodiCustomKnown ? `<button type="button" class="btn small" id="btn-save-prodi" style="margin-top:8px">Simpan “${esc(F.studyProgramCustom.trim())}” ke daftar prodi</button>` : `<p class="dim small" style="margin:4px 0 0">Setelah ditulis dan kolom ini ditinggalkan, prodi baru bisa disimpan ke daftar prodi agar berikutnya tinggal dipilih dari dropdown.</p>`) : ""), "Belum ada di daftar? Pilih Lainnya lalu tulis sendiri. Daftar lengkap dikelola di Pengaturan.")}
     <div><label class="lbl">Semester</label>
       <select class="inp" id="f-semesterSelect"><option value="">— Pilih semester —</option>
       ${KM.SEMESTER_PRESETS.map((n) => `<option value="${n}" ${F.semesterSelect === String(n) ? "selected" : ""}>${esc(KM.semesterLabel(n))}</option>`).join("")}
@@ -291,6 +300,8 @@ function renderHasil(c, sug) {
   const statusOpts = [...statusOptions()];
   if (F.statusSelect && F.statusSelect !== "lainnya" && !statusOpts.includes(F.statusSelect)) statusOpts.push(F.statusSelect);
   const statusCustomKnown = F.statusCustom.trim() !== "" && statusOpts.some((n) => n.toLowerCase() === F.statusCustom.trim().toLowerCase());
+  const yudisiumValue = F.yudisium.trim();
+  const yudisiumKnown = yudisiumValue !== "" && (Array.isArray(S.yudisiumOptions) ? S.yudisiumOptions : []).some((n) => String(n).toLowerCase() === yudisiumValue.toLowerCase());
   const row = (l, v) => `<tr><td class="dim">${esc(l)}</td><td class="tnum" style="text-align:right"><strong>${esc(v)}</strong></td></tr>`;
   return `<div class="card"><h3 style="margin-top:0">Hasil perhitungan</h3>
   <div class="grid g2">
@@ -326,7 +337,7 @@ function renderHasil(c, sug) {
     <ul class="steps">${sug.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
     ${sug.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}</div>` : ""}
   <div class="grid g2" style="margin-top:12px">
-    <div><label class="lbl">Predikat yudisium akhir</label><div class="row"><input class="inp" id="f-yudisium" list="yudisium-options" value="${esc(F.yudisium)}" placeholder="Pilih atau tulis predikat akhir" style="flex:1"><button type="button" class="btn" id="btn-use-sug" ${sug && sug.suggested ? "" : "disabled"}>Pakai saran</button></div></div>
+    <div><label class="lbl">Predikat yudisium akhir</label><div class="row"><input class="inp" id="f-yudisium" list="yudisium-options" value="${esc(F.yudisium)}" placeholder="Pilih atau tulis predikat akhir" style="flex:1"><button type="button" class="btn" id="btn-use-sug" ${sug && sug.suggested ? "" : "disabled"}>Pakai saran</button></div>${yudisiumValue && !yudisiumKnown ? `<button type="button" class="btn small" id="btn-save-yudisium" style="margin-top:8px">Simpan “${esc(yudisiumValue)}” ke daftar pilihan predikat</button>` : ""}</div>
     ${field("Alasan bila berbeda dari saran", inp("f-yudOverrideReason", F.yudOverrideReason, 'placeholder="Alasan atau pertimbangan sekretaris"'))}
     <div><label class="lbl">Status Kelulusan</label>
     <select class="inp" id="f-statusSelect"><option value="" ${F.statusSelect === "" ? "selected" : ""}>— Belum dipilih —</option>${statusOpts.map((n) => `<option value="${esc(n)}" ${F.statusSelect === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="lainnya" ${F.statusSelect === "lainnya" ? "selected" : ""}>Lainnya (tulis sendiri)</option></select>
@@ -337,7 +348,7 @@ function renderHasil(c, sug) {
 }
 function captureForm() {
   const g = (id) => { const el = document.getElementById(id); return el ? el.value : undefined; };
-  const map = { studentName: "f-studentName", nim: "f-nim", thesisTitle: "f-thesisTitle", examDate: "f-examDate", examTime: "f-examTime", place: "f-place", studyProgram: "f-studyProgram", semesterSelect: "f-semesterSelect", semesterCustom: "f-semesterCustom", semesterParity: "f-semesterParity", academicYearSelect: "f-academicYearSelect", academicYearCustom: "f-academicYearCustom", teamKetua: "f-teamKetua", teamSekretaris: "f-teamSekretaris", teamPelaksana: "f-teamPelaksana", jnts: "f-jnts", jskss: "f-jskss", thesisCredits: "f-thesisCredits", comprehensiveScore: "f-comprehensiveScore", yudisium: "f-yudisium", yudSemesters: "f-yudSemesters", yudEverPnSa: "f-yudEverPnSa", yudLanguages: "f-yudLanguages", yudHasE: "f-yudHasE", yudDPercent: "f-yudDPercent", yudMkWajibOk: "f-yudMkWajibOk", yudOverrideReason: "f-yudOverrideReason", statusSelect: "f-statusSelect", statusCustom: "f-statusCustom" };
+  const map = { studentName: "f-studentName", nim: "f-nim", thesisTitle: "f-thesisTitle", examDate: "f-examDate", examTime: "f-examTime", place: "f-place", studyProgramSelect: "f-studyProgramSelect", studyProgramCustom: "f-studyProgramCustom", semesterSelect: "f-semesterSelect", semesterCustom: "f-semesterCustom", semesterParity: "f-semesterParity", academicYearSelect: "f-academicYearSelect", academicYearCustom: "f-academicYearCustom", teamKetua: "f-teamKetua", teamSekretaris: "f-teamSekretaris", teamPelaksana: "f-teamPelaksana", jnts: "f-jnts", jskss: "f-jskss", thesisCredits: "f-thesisCredits", comprehensiveScore: "f-comprehensiveScore", yudisium: "f-yudisium", yudSemesters: "f-yudSemesters", yudEverPnSa: "f-yudEverPnSa", yudLanguages: "f-yudLanguages", yudHasE: "f-yudHasE", yudDPercent: "f-yudDPercent", yudMkWajibOk: "f-yudMkWajibOk", yudOverrideReason: "f-yudOverrideReason", statusSelect: "f-statusSelect", statusCustom: "f-statusCustom" };
   Object.entries(map).forEach(([k, id]) => { const v = g(id); if (v !== undefined) F[k] = v; });
   F.examiners.forEach((e, idx) => {
     if (e.role !== "Ketua Sidang") { const v = g("f-exname-" + idx); if (v !== undefined) e.name = v; }
@@ -365,6 +376,17 @@ function bindKalkulator() {
   }));
   const useSug = document.getElementById("btn-use-sug");
   if (useSug) useSug.addEventListener("click", () => { captureForm(); const s = currentComputed().yudisiumSuggestion; if (s && s.suggested) { F.yudisium = s.suggested; render(); } });
+  const saveYudisium = document.getElementById("btn-save-yudisium");
+  if (saveYudisium) saveYudisium.addEventListener("click", async () => {
+    captureForm();
+    const v = F.yudisium.trim();
+    if (!v) return;
+    if (!Array.isArray(S.yudisiumOptions)) S.yudisiumOptions = [];
+    if (!S.yudisiumOptions.some((n) => String(n).toLowerCase() === v.toLowerCase())) S.yudisiumOptions.push(v);
+    error = "";
+    await persistSettings(`Predikat “${v}” tersimpan ke daftar pilihan predikat.`);
+    showToast(`Predikat “${v}” tersimpan ke daftar pilihan predikat`);
+  });
   const saveStatus = document.getElementById("btn-save-status");
   if (saveStatus) saveStatus.addEventListener("click", async () => {
     captureForm();
@@ -375,6 +397,18 @@ function bindKalkulator() {
     F.statusSelect = v; F.statusCustom = "";
     notice = `Status “${v}” tersimpan ke daftar pilihan Status Kelulusan dan langsung terpilih.`; error = "";
     render();
+  });
+  const saveProdi = document.getElementById("btn-save-prodi");
+  if (saveProdi) saveProdi.addEventListener("click", async () => {
+    captureForm();
+    const v = F.studyProgramCustom.trim();
+    if (!v) return;
+    if (!Array.isArray(S.studyPrograms)) S.studyPrograms = [];
+    if (!S.studyPrograms.some((n) => n.toLowerCase() === v.toLowerCase())) S.studyPrograms.push(v);
+    F.studyProgramSelect = v; F.studyProgramCustom = "";
+    error = "";
+    await persistSettings(`Program studi “${v}” tersimpan ke daftar prodi dan langsung terpilih.`);
+    showToast(`Prodi “${v}” tersimpan ke daftar prodi`);
   });
   document.getElementById("btn-save").addEventListener("click", (ev) => withBusy(ev.currentTarget, "Menyimpan…", async () => {
     if (await saveRecap()) showToast("Rekap tersimpan");
@@ -554,7 +588,7 @@ function captureSettings() {
   document.querySelectorAll("[data-yb-cred]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.yudisiumBands[Number(el.dataset.ybCred)].minCredits = n; });
   document.querySelectorAll("[data-name-edit]").forEach((el) => { const [k, i] = el.dataset.nameEdit.split(":"); S[k][Number(i)] = el.value; });
 }
-async function persistSettings(msg) { captureSettings(); S.lecturers = S.lecturers.map((x) => x.trim()).filter(Boolean); S.tendikList = S.tendikList.map((x) => x.trim()).filter(Boolean); S.studyPrograms = S.studyPrograms.map((x) => x.trim()).filter(Boolean); S.graduationStatuses = (S.graduationStatuses || []).map((x) => x.trim()).filter(Boolean); await KMStore.saveSettings(S); fillDatalists(); notice = msg || "Pengaturan tersimpan lokal."; error = ""; render(); }
+async function persistSettings(msg) { captureSettings(); S.lecturers = S.lecturers.map((x) => x.trim()).filter(Boolean); S.tendikList = S.tendikList.map((x) => x.trim()).filter(Boolean); S.studyPrograms = S.studyPrograms.map((x) => x.trim()).filter(Boolean); S.graduationStatuses = (S.graduationStatuses || []).map((x) => x.trim()).filter(Boolean); S.yudisiumOptions = (Array.isArray(S.yudisiumOptions) ? S.yudisiumOptions : []).map((x) => String(x).trim()).filter(Boolean); await KMStore.saveSettings(S); fillDatalists(); notice = msg || "Pengaturan tersimpan lokal."; error = ""; render(); }
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function bindPengaturan() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
