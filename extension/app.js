@@ -483,14 +483,18 @@ function renderPengaturan() {
   ${S.gradeBands.map((b, i) => `<div class="row" style="margin-top:6px"><input class="inp tnum" data-band-min="${i}" value="${esc(raw(b.min))}" style="flex:1" aria-label="Skor bawah"><input class="inp tnum" data-band-max="${i}" value="${esc(raw(b.max))}" style="flex:1" aria-label="Skor atas"><input class="inp tnum" data-band-mutu="${i}" value="${esc(raw(b.mutu))}" style="flex:1" aria-label="Mutu"><input class="inp" data-band-letter="${i}" value="${esc(b.letter)}" style="flex:1" aria-label="Huruf"><button type="button" class="btn small danger" data-band-del="${i}">Hapus</button></div>`).join("")}
   <div class="row" style="margin-top:8px"><button type="button" class="btn small" id="btn-band-add">Tambah baris tafsiran</button></div>
   <h2>Predikat Yudisium</h2>
-  ${S.yudisiumBands.map((b, i) => `<div class="card" style="margin-top:8px"><div class="row">
-    <input class="inp" data-yb-name="${i}" value="${esc(b.name)}" style="flex:2" aria-label="Predikat">
-    <input class="inp tnum" data-yb-min="${i}" value="${esc(raw(b.minIpk))}" style="flex:1" aria-label="IPK bawah"><input class="inp tnum" data-yb-max="${i}" value="${esc(raw(b.maxIpk))}" style="flex:1" aria-label="IPK atas">
-    <select class="inp" data-yb-family="${i}" style="flex:1"><option value="cumlaude" ${b.family === "cumlaude" ? "selected" : ""}>Cum Laude</option><option value="umum" ${b.family === "umum" ? "selected" : ""}>Umum</option></select>
-    <input class="inp tnum" data-yb-sem="${i}" value="${b.maxSemesters == null ? "" : esc(raw(b.maxSemesters))}" style="flex:1" placeholder="Maks semester" aria-label="Maks semester">
-    <label class="small"><input type="checkbox" data-yb-pnsa="${i}" ${b.requiresNoPnSa ? "checked" : ""}> Tanpa PN/SA</label>
-    <input class="inp tnum" data-yb-lang="${i}" value="${esc(raw(b.minLanguages))}" style="flex:1" aria-label="Min bahasa asing"><input class="inp tnum" data-yb-cred="${i}" value="${esc(raw(b.minCredits))}" style="flex:1" aria-label="SKS minimal">
-    <button type="button" class="btn small danger" data-yb-del="${i}">Hapus</button></div></div>`).join("")}
+  ${S.yudisiumBands.map((b, i) => `<div class="card yb-card">
+    <label class="yb-field yb-name"><span class="yb-label">Predikat</span><input class="inp" data-yb-name="${i}" value="${esc(b.name)}" aria-label="Predikat"></label>
+    <div class="yb-grid">
+      <label class="yb-field"><span class="yb-label">IPK bawah</span><input class="inp tnum" data-yb-min="${i}" value="${esc(raw(b.minIpk))}" inputmode="decimal" aria-label="IPK bawah"></label>
+      <label class="yb-field"><span class="yb-label">IPK atas</span><input class="inp tnum" data-yb-max="${i}" value="${esc(raw(b.maxIpk))}" inputmode="decimal" aria-label="IPK atas"></label>
+      <label class="yb-field"><span class="yb-label">Keluarga</span><select class="inp" data-yb-family="${i}" aria-label="Keluarga"><option value="cumlaude" ${b.family === "cumlaude" ? "selected" : ""}>Cum Laude</option><option value="umum" ${b.family === "umum" ? "selected" : ""}>Umum</option></select></label>
+      <label class="yb-field"><span class="yb-label">Maks semester</span><input class="inp tnum" data-yb-sem="${i}" value="${b.maxSemesters == null ? "" : esc(raw(b.maxSemesters))}" inputmode="numeric" placeholder="Tanpa batas" aria-label="Maks semester"></label>
+      <label class="yb-field"><span class="yb-label">Min bahasa asing</span><input class="inp tnum" data-yb-lang="${i}" value="${esc(raw(b.minLanguages))}" inputmode="numeric" aria-label="Min bahasa asing"></label>
+      <label class="yb-field"><span class="yb-label">SKS minimal</span><input class="inp tnum" data-yb-cred="${i}" value="${esc(raw(b.minCredits))}" inputmode="decimal" aria-label="SKS minimal"></label>
+    </div>
+    <div class="yb-foot"><label class="yb-pnsa small"><input type="checkbox" data-yb-pnsa="${i}" ${b.requiresNoPnSa ? "checked" : ""}> Tanpa PN/SA</label><button type="button" class="btn small danger" data-yb-del="${i}">Hapus</button></div>
+  </div>`).join("")}
   <div class="row" style="margin-top:8px"><button type="button" class="btn small" id="btn-yb-add">Tambah predikat</button></div>
   <h2>Pengaturan umum</h2>
   <div class="grid g2">
