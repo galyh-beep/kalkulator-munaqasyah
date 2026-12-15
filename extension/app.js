@@ -175,10 +175,91 @@ function semesterNumber() {
 // ---- render: Kalkulator ----
 function field(label, inner, hint) { return `<div><label class="lbl">${esc(label)}</label>${inner}${hint ? `<p class="dim small" style="margin:4px 0 0">${hint}</p>` : ""}</div>`; }
 function inp(id, val, extra = "") { return `<input class="inp" id="${id}" value="${esc(val)}" ${extra}>`; }
+
+// ---- combobox buatan aplikasi (pengganti datalist bawaan browser) ----
+// Panah selalu terlihat dan bisa diklik untuk menampilkan SELURUH daftar;
+// mengetik menyaring pilihan seperti pencarian kata kunci. Perilaku sama di
+// semua browser/perangkat, tidak bergantung datalist bawaan yang panahnya
+// samar/tidak ada dan sarannya dikendalikan browser.
+const COMBO_LISTS = {
+  dosen: { items: () => S.lecturers, arrow: "Tampilkan daftar dosen", empty: "Belum ada di daftar — lanjutkan mengetik, lalu simpan ke daftar" },
+  tendik: { items: () => S.tendikList, arrow: "Tampilkan daftar tendik", empty: "Belum ada di daftar — lanjutkan mengetik, lalu simpan ke daftar" },
+  yudisium: { items: () => (Array.isArray(S.yudisiumOptions) ? S.yudisiumOptions : []), arrow: "Tampilkan daftar pilihan predikat", empty: "Belum ada di daftar pilihan — lanjutkan mengetik, lalu simpan ke daftar pilihan predikat" },
+};
+function comboInput(id, val, kind, extra = "") {
+  return `<div class="combo" data-combo="${kind}"><input class="inp combo-input" id="${id}" value="${esc(val)}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="${id}-list" aria-autocomplete="list" ${extra}><button type="button" class="combo-arrow" data-combo-arrow="${id}" tabindex="-1" aria-label="${COMBO_LISTS[kind].arrow}" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="combo-list" id="${id}-list" role="listbox" hidden></div></div>`;
+}
+function comboParts(wrap) { return { input: wrap.querySelector(".combo-input"), arrow: wrap.querySelector(".combo-arrow"), list: wrap.querySelector(".combo-list") }; }
+function closeCombo(wrap) {
+  const { input, arrow, list } = comboParts(wrap);
+  list.hidden = true; wrap.classList.remove("open"); wrap._comboHi = -1;
+  input.setAttribute("aria-expanded", "false"); arrow.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+function closeAllCombos(except) { document.querySelectorAll(".combo.open").forEach((w) => { if (w !== except) closeCombo(w); }); }
+function openCombo(wrap, items) {
+  const { input, arrow, list } = comboParts(wrap);
+  wrap._comboItems = items; wrap._comboHi = -1;
+  list.innerHTML = items.length
+    ? items.map((n, i) => `<button type="button" class="combo-opt" role="option" id="${input.id}-opt-${i}" data-combo-value="${esc(n)}">${esc(n)}</button>`).join("")
+    : `<div class="combo-empty">${esc(COMBO_LISTS[wrap.dataset.combo].empty)}</div>`;
+  closeAllCombos(wrap);
+  list.hidden = false; wrap.classList.add("open");
+  input.setAttribute("aria-expanded", "true"); arrow.setAttribute("aria-expanded", "true");
+}
+function comboFiltered(wrap) {
+  const q = comboParts(wrap).input.value.trim().toLowerCase();
+  const all = COMBO_LISTS[wrap.dataset.combo].items();
+  return q ? all.filter((n) => String(n).toLowerCase().includes(q)) : [...all];
+}
+function comboHighlight(wrap, dir) {
+  const items = wrap._comboItems || []; if (!items.length) return;
+  let hi = (wrap._comboHi == null ? -1 : wrap._comboHi) + dir;
+  if (hi < 0) hi = items.length - 1; if (hi >= items.length) hi = 0;
+  wrap._comboHi = hi;
+  const { input, list } = comboParts(wrap);
+  const opts = list.querySelectorAll(".combo-opt");
+  opts.forEach((el, i) => el.classList.toggle("hi", i === hi));
+  const el = opts[hi];
+  if (el) { input.setAttribute("aria-activedescendant", el.id); if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" }); }
+}
+function selectCombo(wrap, value) {
+  const { input } = comboParts(wrap);
+  input.value = value; closeCombo(wrap);
+  // Alur yang sama seperti meninggalkan kolom: captureForm + render.
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+let comboOutsideBound = false;
+function bindCombos() {
+  if (!comboOutsideBound) {
+    comboOutsideBound = true;
+    const outside = (ev) => { if (!(ev.target.closest && ev.target.closest(".combo"))) closeAllCombos(null); };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("click", outside);
+  }
+  $app.querySelectorAll(".combo").forEach((wrap) => {
+    const { input, arrow, list } = comboParts(wrap);
+    input.addEventListener("input", () => openCombo(wrap, comboFiltered(wrap)));
+    input.addEventListener("keydown", (ev) => {
+      const open = !list.hidden;
+      if (ev.key === "ArrowDown") { ev.preventDefault(); if (!open) openCombo(wrap, comboFiltered(wrap)); comboHighlight(wrap, 1); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); if (!open) openCombo(wrap, comboFiltered(wrap)); comboHighlight(wrap, -1); }
+      else if (ev.key === "Enter" && open && wrap._comboHi >= 0) { ev.preventDefault(); selectCombo(wrap, wrap._comboItems[wrap._comboHi]); }
+      else if (ev.key === "Escape" && open) { ev.preventDefault(); closeCombo(wrap); }
+    });
+    input.addEventListener("blur", () => closeCombo(wrap));
+    // Cegah blur (yang memicu render ulang) saat panah/pilihan diklik dari kolom aktif.
+    arrow.addEventListener("mousedown", (ev) => { if (document.activeElement === input) ev.preventDefault(); });
+    arrow.addEventListener("click", () => { if (list.hidden) openCombo(wrap, [...COMBO_LISTS[wrap.dataset.combo].items()]); else closeCombo(wrap); });
+    list.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest(".combo-opt")) ev.preventDefault(); });
+    list.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest(".combo-opt"); if (b) selectCombo(wrap, b.dataset.comboValue); });
+  });
+}
+
 function teamField(id, label, val, listId, listNoun) {
   const list = listId === "daftar-tendik" ? S.tendikList : S.lecturers;
   const known = val.trim() !== "" && list.some((n) => n.toLowerCase() === val.trim().toLowerCase());
-  return field(label, inp(id, val, `list="${listId}" autocomplete="off"`) + (!known && val.trim() ? `<button type="button" class="btn small save-name" data-save-name="${esc(val.trim())}" data-list="${listId}">Simpan ke ${esc(listNoun)}</button>` : ""));
+  return field(label, comboInput(id, val, listId === "daftar-tendik" ? "tendik" : "dosen") + (!known && val.trim() ? `<button type="button" class="btn small save-name" data-save-name="${esc(val.trim())}" data-list="${listId}">Simpan ke ${esc(listNoun)}</button>` : ""));
 }
 function teamExaminerField(idx, id, label, val) {
   // Kolom nama penguji pemberi nilai + set kehadiran tepat di sampingnya.
@@ -189,7 +270,7 @@ function teamExaminerField(idx, id, label, val) {
   const status = e.present
     ? `<p class="dim small" style="margin:4px 0 0">Hadir — blangko nilainya di bawah siap diisi.</p>`
     : `<p class="dim small" style="margin:4px 0 0">Tidak hadir — blangko nilainya di bawah tertutup dan tidak ikut dihitung.</p>`;
-  return field(label, `<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:130px">${inp(id, val, 'list="daftar-dosen" autocomplete="off"')}</div>${toggle}</div>` + status + (!known && val.trim() ? `<button type="button" class="btn small save-name" data-save-name="${esc(val.trim())}" data-list="daftar-dosen">Simpan ke Daftar Dosen</button>` : ""));
+  return field(label, `<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:130px">${comboInput(id, val, "dosen")}</div>${toggle}</div>` + status + (!known && val.trim() ? `<button type="button" class="btn small save-name" data-save-name="${esc(val.trim())}" data-list="daftar-dosen">Simpan ke Daftar Dosen</button>` : ""));
 }
 function renderKalkulator() {
   const c = currentComputed();
@@ -250,7 +331,7 @@ function renderKalkulator() {
   </section>
   <section id="sec-tim" class="jumpsec">
   <h2>Tim Penguji</h2>
-  <p class="dim">Set nama tim dan kehadiran sekali di sini — blangko nilai di bawah otomatis mengikuti: penguji yang hadir blangkonya langsung siap diisi, yang tidak hadir blangkonya tertutup dan tidak ikut dihitung. Ketik beberapa huruf, saran nama muncul: dosen untuk Ketua/Penguji/Pembimbing, tendik untuk Sekretaris dan Pelaksana. Sekretaris dan Pelaksana tidak memberi nilai, jadi tidak ada set kehadiran untuk mereka.</p>
+  <p class="dim">Set nama tim dan kehadiran sekali di sini — blangko nilai di bawah otomatis mengikuti: penguji yang hadir blangkonya langsung siap diisi, yang tidak hadir blangkonya tertutup dan tidak ikut dihitung. Ketik beberapa huruf, saran nama muncul — atau ketuk panah di kanan kolom untuk melihat seluruh daftar: dosen untuk Ketua/Penguji/Pembimbing, tendik untuk Sekretaris dan Pelaksana. Sekretaris dan Pelaksana tidak memberi nilai, jadi tidak ada set kehadiran untuk mereka.</p>
   <p class="notice" role="status">Kehadiran penguji pemberi nilai: <strong>${presentNow} dari ${F.examiners.length} hadir</strong>${absentNow.length ? ` — tidak hadir: ${esc(absentNow.join(", "))}` : ""}</p>
   <div class="grid g2">
     ${teamExaminerField(0, "f-teamKetua", "Ketua Penguji", F.teamKetua)}
@@ -337,7 +418,7 @@ function renderHasil(c, sug) {
     <ul class="steps">${sug.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
     ${sug.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}</div>` : ""}
   <div class="grid g2" style="margin-top:12px">
-    <div><label class="lbl">Predikat yudisium akhir</label><div class="row"><input class="inp" id="f-yudisium" list="yudisium-options" value="${esc(F.yudisium)}" placeholder="Pilih atau tulis predikat akhir" style="flex:1"><button type="button" class="btn" id="btn-use-sug" ${sug && sug.suggested ? "" : "disabled"}>Pakai saran</button></div>${yudisiumValue && !yudisiumKnown ? `<button type="button" class="btn small" id="btn-save-yudisium" style="margin-top:8px">Simpan “${esc(yudisiumValue)}” ke daftar pilihan predikat</button>` : ""}</div>
+    <div><label class="lbl">Predikat yudisium akhir</label><div class="row"><div style="flex:1;min-width:0">${comboInput("f-yudisium", F.yudisium, "yudisium", 'placeholder="Pilih atau tulis predikat akhir"')}</div><button type="button" class="btn" id="btn-use-sug" ${sug && sug.suggested ? "" : "disabled"}>Pakai saran</button></div>${yudisiumValue && !yudisiumKnown ? `<button type="button" class="btn small" id="btn-save-yudisium" style="margin-top:8px">Simpan “${esc(yudisiumValue)}” ke daftar pilihan predikat</button>` : ""}</div>
     ${field("Alasan bila berbeda dari saran", inp("f-yudOverrideReason", F.yudOverrideReason, 'placeholder="Alasan atau pertimbangan sekretaris"'))}
     <div><label class="lbl">Status Kelulusan</label>
     <select class="inp" id="f-statusSelect"><option value="" ${F.statusSelect === "" ? "selected" : ""}>— Belum dipilih —</option>${statusOpts.map((n) => `<option value="${esc(n)}" ${F.statusSelect === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="lainnya" ${F.statusSelect === "lainnya" ? "selected" : ""}>Lainnya (tulis sendiri)</option></select>
@@ -366,13 +447,14 @@ function bindKalkulator() {
       render();
     });
   });
+  bindCombos();
   $app.querySelectorAll("[data-pres-top]").forEach((b) => b.addEventListener("click", () => { captureForm(); F.examiners[Number(b.dataset.presTop)].present = b.dataset.v === "1"; render(); }));
   $app.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { captureForm(); F.examiners[Number(b.dataset.mode)].mode = b.dataset.v; render(); }));
   $app.querySelectorAll("[data-save-name]").forEach((b) => b.addEventListener("click", async () => {
     const name = b.dataset.saveName; const isTendik = b.dataset.list === "daftar-tendik";
     const list = isTendik ? S.tendikList : S.lecturers;
     if (!list.some((n) => n.toLowerCase() === name.toLowerCase())) list.push(name);
-    await KMStore.saveSettings(S); fillDatalists(); notice = `“${name}” tersimpan ke ${isTendik ? "Daftar Tendik" : "Daftar Dosen"}.`; error = ""; render();
+    await KMStore.saveSettings(S); notice = `“${name}” tersimpan ke ${isTendik ? "Daftar Tendik" : "Daftar Dosen"}.`; error = ""; render();
   }));
   const useSug = document.getElementById("btn-use-sug");
   if (useSug) useSug.addEventListener("click", () => { captureForm(); const s = currentComputed().yudisiumSuggestion; if (s && s.suggested) { F.yudisium = s.suggested; render(); } });
@@ -588,12 +670,12 @@ function captureSettings() {
   document.querySelectorAll("[data-yb-cred]").forEach((el) => { const n = KM.parseNum(el.value); if (n != null) S.yudisiumBands[Number(el.dataset.ybCred)].minCredits = n; });
   document.querySelectorAll("[data-name-edit]").forEach((el) => { const [k, i] = el.dataset.nameEdit.split(":"); S[k][Number(i)] = el.value; });
 }
-async function persistSettings(msg) { captureSettings(); S.lecturers = S.lecturers.map((x) => x.trim()).filter(Boolean); S.tendikList = S.tendikList.map((x) => x.trim()).filter(Boolean); S.studyPrograms = S.studyPrograms.map((x) => x.trim()).filter(Boolean); S.graduationStatuses = (S.graduationStatuses || []).map((x) => x.trim()).filter(Boolean); S.yudisiumOptions = (Array.isArray(S.yudisiumOptions) ? S.yudisiumOptions : []).map((x) => String(x).trim()).filter(Boolean); await KMStore.saveSettings(S); fillDatalists(); notice = msg || "Pengaturan tersimpan lokal."; error = ""; render(); }
+async function persistSettings(msg) { captureSettings(); S.lecturers = S.lecturers.map((x) => x.trim()).filter(Boolean); S.tendikList = S.tendikList.map((x) => x.trim()).filter(Boolean); S.studyPrograms = S.studyPrograms.map((x) => x.trim()).filter(Boolean); S.graduationStatuses = (S.graduationStatuses || []).map((x) => x.trim()).filter(Boolean); S.yudisiumOptions = (Array.isArray(S.yudisiumOptions) ? S.yudisiumOptions : []).map((x) => String(x).trim()).filter(Boolean); await KMStore.saveSettings(S); notice = msg || "Pengaturan tersimpan lokal."; error = ""; render(); }
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function bindPengaturan() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
   on("btn-settings-save", (ev) => withBusy(ev.currentTarget, "Menyimpan…", async () => { await persistSettings(); showToast("Pengaturan tersimpan"); }));
-  on("btn-settings-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan bawaan"; return; } S = KM.mergeSettings(null); await KMStore.saveSettings(S); fillDatalists(); notice = "Aturan bawaan FUSA dipulihkan."; error = ""; render(); });
+  on("btn-settings-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan bawaan"; return; } S = KM.mergeSettings(null); await KMStore.saveSettings(S); notice = "Aturan bawaan FUSA dipulihkan."; error = ""; render(); });
   on("btn-status-reset", async (ev) => { if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk mengembalikan daftar status bawaan"; return; } captureSettings(); S.graduationStatuses = KM.DEFAULT_GRADUATION_STATUSES.slice(); await KMStore.saveSettings(S); notice = "Daftar Status Kelulusan dikembalikan ke bawaan."; error = ""; render(); });
   on("btn-comp-add", async () => { captureSettings(); S.components.push({ name: "Komponen baru", weight: 0 }); await KMStore.saveSettings(S); render(); });
   on("btn-band-add", async () => { captureSettings(); S.gradeBands.push({ min: 0, max: 0, mutu: 0, letter: "" }); await KMStore.saveSettings(S); render(); });
@@ -601,8 +683,8 @@ function bindPengaturan() {
   [["comp", "components"], ["band", "gradeBands"], ["yb", "yudisiumBands"]].forEach(([pre, key]) => {
     $app.querySelectorAll(`[data-${pre}-del]`).forEach((b) => b.addEventListener("click", async () => { captureSettings(); S[key].splice(Number(b.dataset[pre + "Del"]), 1); await KMStore.saveSettings(S); render(); }));
   });
-  $app.querySelectorAll("[data-name-add]").forEach((b) => b.addEventListener("click", async () => { const k = b.dataset.nameAdd; const v = document.getElementById("add-" + k).value.trim(); if (!v) return; captureSettings(); if (!S[k].some((n) => n.toLowerCase() === v.toLowerCase())) S[k].push(v); await KMStore.saveSettings(S); fillDatalists(); notice = `“${v}” ditambahkan.`; render(); }));
-  $app.querySelectorAll("[data-name-del]").forEach((b) => b.addEventListener("click", async () => { const [k, i] = b.dataset.nameDel.split(":"); captureSettings(); S[k].splice(Number(i), 1); await KMStore.saveSettings(S); fillDatalists(); render(); }));
+  $app.querySelectorAll("[data-name-add]").forEach((b) => b.addEventListener("click", async () => { const k = b.dataset.nameAdd; const v = document.getElementById("add-" + k).value.trim(); if (!v) return; captureSettings(); if (!S[k].some((n) => n.toLowerCase() === v.toLowerCase())) S[k].push(v); await KMStore.saveSettings(S); notice = `“${v}” ditambahkan.`; render(); }));
+  $app.querySelectorAll("[data-name-del]").forEach((b) => b.addEventListener("click", async () => { const [k, i] = b.dataset.nameDel.split(":"); captureSettings(); S[k].splice(Number(i), 1); await KMStore.saveSettings(S); render(); }));
   $app.querySelectorAll("[data-import-names]").forEach((b) => b.addEventListener("click", async () => {
     const k = b.dataset.importNames; const fileEl = document.getElementById("file-" + k);
     let text = document.getElementById("paste-" + k).value;
@@ -612,7 +694,7 @@ function bindPengaturan() {
     const existing = mode === "ganti" ? [] : S[k];
     const fresh = names.filter((n) => !existing.some((x) => x.toLowerCase() === n.toLowerCase()));
     document.getElementById("prev-" + k).innerHTML = `<p class="notice">${names.length} nama terbaca — ${fresh.length} nama baru, ${names.length - fresh.length} sudah ada. Mode: ${mode === "ganti" ? "Ganti daftar" : "Tambah"}. <button type="button" class="btn small primary" id="apply-${k}">Terapkan impor</button></p>`;
-    document.getElementById("apply-" + k).addEventListener("click", async () => { captureSettings(); S[k] = mode === "ganti" ? names : [...S[k], ...fresh]; await KMStore.saveSettings(S); fillDatalists(); notice = `${names.length} nama diimpor.`; render(); });
+    document.getElementById("apply-" + k).addEventListener("click", async () => { captureSettings(); S[k] = mode === "ganti" ? names : [...S[k], ...fresh]; await KMStore.saveSettings(S); notice = `${names.length} nama diimpor.`; render(); });
   }));
   on("btn-xlsx-down", () => { captureSettings(); const buf = KMSheet.buildWorkbook(S); download("format-konfigurasi-kalkulator-munaqasyah.xlsx", new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); });
   on("btn-xlsx-import", async () => {
@@ -639,7 +721,7 @@ function bindPengaturan() {
           if (imp.yudisiumBands && imp.yudisiumBands.length) S.yudisiumBands = imp.yudisiumBands;
           if (imp.general) { if (imp.general.thesisCredits != null) S.thesisCredits = imp.general.thesisCredits; if (imp.general.scoreDecimals != null) S.scoreDecimals = imp.general.scoreDecimals; if (imp.general.ipkDecimals != null) S.ipkDecimals = imp.general.ipkDecimals; if (imp.general.yudisiumRules) S.yudisiumRules = { ...S.yudisiumRules, ...imp.general.yudisiumRules }; }
         }
-        await KMStore.saveSettings(S); fillDatalists(); notice = "Konfigurasi dari sheet diterapkan dan tersimpan lokal."; error = ""; render();
+        await KMStore.saveSettings(S); notice = "Konfigurasi dari sheet diterapkan dan tersimpan lokal."; error = ""; render();
       };
       document.getElementById("xlsx-apply-ganti").addEventListener("click", () => apply(true));
       document.getElementById("xlsx-apply-tambah").addEventListener("click", () => apply(false));
@@ -649,7 +731,7 @@ function bindPengaturan() {
   on("btn-restore", (ev) => withBusy(ev.currentTarget, "Mengimpor…", async () => {
     const f = document.getElementById("file-backup").files[0];
     if (!f) { showToast("Pilih berkas cadangan (.json) dulu."); return; }
-    try { const data = JSON.parse(await f.text()); if (data.settings) { S = KM.mergeSettings(data.settings); await KMStore.saveSettings(S); } if (Array.isArray(data.recaps)) { recaps = data.recaps; await KMStore.saveRecaps(recaps); } fillDatalists(); notice = "Cadangan dipulihkan."; error = ""; render(); showToast("Cadangan diimpor"); }
+    try { const data = JSON.parse(await f.text()); if (data.settings) { S = KM.mergeSettings(data.settings); await KMStore.saveSettings(S); } if (Array.isArray(data.recaps)) { recaps = data.recaps; await KMStore.saveRecaps(recaps); } notice = "Cadangan dipulihkan."; error = ""; render(); showToast("Cadangan diimpor"); }
     catch (e) { error = "Berkas cadangan tidak terbaca."; render(); showToast("Berkas cadangan tidak terbaca."); }
   }));
   const dmsg = (html) => { document.getElementById("drive-msg").innerHTML = html; };
@@ -660,11 +742,6 @@ function bindPengaturan() {
   on("btn-drive-id", (ev) => withBusy(ev.currentTarget, "Menyimpan…", async () => { driveInfo.spreadsheetId = document.getElementById("drive-id").value.trim(); await KMStore.saveDrive(driveInfo); notice = "ID Sheet disimpan."; render(); showToast("ID Sheet disimpan."); }));
 }
 // ---- utama ----
-function fillDatalists() {
-  document.getElementById("daftar-dosen").innerHTML = S.lecturers.map((n) => `<option value="${esc(n)}">`).join("");
-  document.getElementById("daftar-tendik").innerHTML = S.tendikList.map((n) => `<option value="${esc(n)}">`).join("");
-  document.getElementById("yudisium-options").innerHTML = S.yudisiumOptions.map((n) => `<option value="${esc(n)}">`).join("");
-}
 function render() {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
   const onKalk = view === "kalkulator";
@@ -686,6 +763,5 @@ document.getElementById("btn-fullpage").addEventListener("click", () => {
   recaps = await KMStore.loadRecaps();
   driveInfo = await KMStore.loadDrive();
   F = payloadToForm(KM.emptyPayload(S));
-  fillDatalists();
   render();
 })();
