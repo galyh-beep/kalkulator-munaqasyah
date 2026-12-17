@@ -986,6 +986,22 @@ function captureFocus() {
   } catch { /* tipe input tertentu (number/date) melempar saat dibaca */ }
   return saved;
 }
+// Gulir seperlunya hanya bila elemen berada di zona yang tertutup topbar
+// sticky (atas) atau bilah jumpnav (bawah). Batas zona dibaca dari
+// scroll-padding akar di styles.css supaya angkanya cukup hidup di satu
+// tempat. scrollIntoView block:"nearest" menghormati scroll-padding itu
+// dan tidak menggerakkan tampilan bila elemen sudah terlihat aman.
+function scrollIntoSafeZone(el) {
+  if (!el || typeof el.scrollIntoView !== "function" || typeof el.getBoundingClientRect !== "function") return;
+  let padTop = 0, padBottom = 0;
+  try {
+    const cs = getComputedStyle(document.documentElement);
+    padTop = parseFloat(cs.scrollPaddingTop) || 0;
+    padBottom = parseFloat(cs.scrollPaddingBottom) || 0;
+  } catch { /* tanpa bantalan terhitung pun nearest tetap aman */ }
+  const r = el.getBoundingClientRect();
+  if (r.top < padTop || r.bottom > window.innerHeight - padBottom) el.scrollIntoView({ block: "nearest" });
+}
 function restoreFocus(saved) {
   if (!saved) return;
   const el = $app.querySelectorAll(saved.selector)[saved.index];
@@ -997,7 +1013,45 @@ function restoreFocus(saved) {
       el.setSelectionRange(Math.min(saved.selStart, len), Math.min(saved.selEnd, len), saved.selDir || undefined);
     } catch { /* seleksi tidak didukung tipe ini; fokusnya saja cukup */ }
   }
+  // Render tidak melompatkan halaman; hanya bila kolom hasil restore
+  // ternyata berada di zona tertutup bilah atas/bawah ia digulir seperlunya.
+  scrollIntoSafeZone(el);
 }
+// ---- pengingat kolom terakhir ----
+// Preservasi di atas menjaga fokus melintasi render, tetapi tidak bisa menolong
+// bila fokus jendela/panel lepas saat jeda (pindah jendela, klik di luar kolom):
+// fokus jatuh ke body dan Tab berikutnya mulai lagi dari paling atas. Jadi
+// elemen terakhir yang difokuskan di dalam #app diingat per tampilan; bila Tab
+// ditekan saat fokus sedang lepas (activeElement body), fokus dikembalikan
+// dulu ke elemen itu dan Tab berikutnya berpindah normal dari sana. Fokus yang
+// sedang berada di tombol tab/jumpnav/FAB tidak dibajak, dan selama lembar
+// detail Riwayat terbuka jebakan Tab lembar yang berkuasa.
+const lastFocusByView = {};
+document.addEventListener("focusin", (ev) => {
+  const el = ev.target;
+  if (!el || el === document.body || !$app.contains(el)) return;
+  // Isi lembar detail tidak dicatat: ingatan Riwayat tetap tombol/kolom di
+  // belakang lembar, supaya fokus tidak pernah dipulihkan ke dalam lembar
+  // yang sudah tertutup.
+  if (el.closest && el.closest("#detail-sheet")) return;
+  if (!el.matches("input, select, textarea, button, summary, a[href], [tabindex]")) return;
+  lastFocusByView[view] = focusKeyOf(el);
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Tab" || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  if (document.activeElement !== document.body) return;
+  if (detailId && view === "riwayat") return;
+  const saved = lastFocusByView[view];
+  if (!saved) return;
+  const el = $app.querySelectorAll(saved.selector)[saved.index];
+  if (!el || el.disabled || !$app.contains(el)) return;
+  ev.preventDefault();
+  try { el.focus({ preventScroll: true }); } catch { el.focus(); }
+  // Kolom hasil penyelamatan digulir ke zona aman bila perlu (mis. sesudah
+  // jeda pengguna sempat menggulir jauh atau kolomnya di belakang jumpnav);
+  // bila sudah terlihat, tampilan tidak bergerak.
+  scrollIntoSafeZone(el);
+});
 // ---- utama ----
 function render() {
   const savedFocus = captureFocus();
