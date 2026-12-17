@@ -2,7 +2,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;min-width:340px}
 .topbar{position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .brand{font-weight:800;font-size:16px;display:flex;gap:8px;align-items:center;margin-right:auto}
-.brand-mark{background:var(--accent);color:#ed7d31;border-radius:8px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:17px}
+.brand-logo{width:32px;height:32px;object-fit:contain;border-radius:8px;display:block;flex:none}
 .tabs{display:flex;gap:4px}.tab{border:0;background:transparent;padding:8px 12px;border-radius:var(--radius);font-weight:600;color:var(--dim);cursor:pointer}
 .tab.active{background:var(--accent);color:var(--accent-text)}
 .wrap{max-width:980px;margin:0 auto;padding:14px 14px 40px}
@@ -82,7 +82,7 @@ body.has-jumpnav .toast{bottom:140px}
 body.theme-neu{--bg:#e6eaf2;--surface:#e6eaf2;--alt:#dde4ef;--text:#1d2738;--dim:#52617a;--border:rgba(145,160,184,.28);--accent:#1f3864;--radius:16px;--neu-dark:#c2cbdc;--neu-light:#ffffff;--neu-out:7px 7px 16px var(--neu-dark),-7px -7px 16px var(--neu-light);--neu-out-sm:4px 4px 9px var(--neu-dark),-4px -4px 9px var(--neu-light);--neu-in:inset 3px 3px 7px var(--neu-dark),inset -3px -3px 7px var(--neu-light);background:var(--bg)}
 body.theme-neu .topbar{background:rgba(230,234,242,.96);border-bottom-color:transparent;box-shadow:0 7px 20px rgba(155,170,194,.38)}
 body.theme-neu .brand{flex-wrap:wrap}
-body.theme-neu .brand-mark{border-radius:10px;box-shadow:4px 4px 9px rgba(31,56,100,.32),-4px -4px 9px var(--neu-light)}
+body.theme-neu .brand-logo{border-radius:10px;box-shadow:4px 4px 9px rgba(31,56,100,.32),-4px -4px 9px var(--neu-light)}
 body.theme-neu .priv-badge{border-color:transparent;background:var(--surface);color:var(--accent);box-shadow:var(--neu-in)}
 body.theme-neu .tabs{gap:6px}
 body.theme-neu .tab{border-radius:13px;color:var(--dim)}
