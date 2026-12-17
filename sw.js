@@ -1,7 +1,9 @@
 /* Service worker PWA Kalkulator Munaqasyah (versi lengkap, mandiri) —
-   network-first untuk halaman, cache-first untuk aset. Semua data
-   pengguna tetap di localStorage dan tidak pernah dikirim ke server. */
-const CACHE = 'kalkulator-munaqasyah-full-v1';
+   network-first untuk halaman dan aset aplikasi supaya versi terbaru
+   selalu terambil saat online, cache sebagai cadangan offline.
+   Semua data pengguna tetap di localStorage dan tidak pernah
+   dikirim ke server. */
+const CACHE = 'kalkulator-munaqasyah-full-v2';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './styles.css', './app.js', './calc.js', './storage.js', './sheetConfig.js',
@@ -23,29 +25,19 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
-  if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
+  event.respondWith(
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.ok) {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          return response;
-        })
-        .catch(() => caches.match('./index.html'))
-    );
-    return;
-  }
-  event.respondWith(
-    caches.match(event.request).then(
-      (hit) =>
-        hit ||
-        fetch(event.request)
-          .then((response) => {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-            return response;
-          })
-          .catch(() => caches.match(event.request))
-    )
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(event.request).then(
+          (hit) => hit || (event.request.mode === 'navigate' ? caches.match('./index.html') : Response.error())
+        )
+      )
   );
 });
