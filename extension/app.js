@@ -535,30 +535,249 @@ async function saveRecap() {
 }
 
 // ---- render: Riwayat ----
+// Kartu riwayat minimalis: nama, NIM · prodi, nilai skripsi + IPK.
+// Rincian lengkapnya ada di lembar detail (overlay) yang isinya murni dari
+// potret tersimpan (payload + computed), tanpa hitung ulang memakai aturan
+// Pengaturan saat ini.
 let riwayatQuery = "";
+let detailId = null; // id rekap yang lembar detailnya sedang terbuka
+let detailKeyBound = false;
+const RIWAYAT_SORT_OPTIONS = [
+  ["terbaru", "Terbaru disimpan"],
+  ["terlama", "Terlama disimpan"],
+  ["nama-az", "Nama A–Z"],
+  ["nama-za", "Nama Z–A"],
+  ["tanggal-baru", "Tanggal ujian terbaru"],
+  ["tanggal-lama", "Tanggal ujian terlama"],
+  ["ipk", "IPK tertinggi"],
+  ["nilai", "Nilai skripsi tertinggi"],
+];
+function riwayatSortMode() { return KM.RIWAYAT_SORTS.includes(S.riwayatSort) ? S.riwayatSort : "terbaru"; }
+function sortRecaps(list) {
+  // Diterapkan sesudah saringan pencarian. "terbaru" mempertahankan urutan
+  // simpan yang sudah dikenal (rekap baru di atas, hasil unshift saat simpan)
+  // dan "terlama" kebalikannya persis. Nilai kosong (tanpa nama/tanggal/IPK/
+  // nilai) selalu di bawah apa pun arahnya; nilai yang sama mempertahankan
+  // urutan semula (stabil).
+  const mode = riwayatSortMode();
+  if (mode === "terbaru") return list;
+  if (mode === "terlama") return [...list].reverse();
+  const keyOf = {
+    "nama-az": (r) => (r.payload.studentName || "").trim() || null,
+    "nama-za": (r) => (r.payload.studentName || "").trim() || null,
+    "tanggal-baru": (r) => (/^\d{4}-\d{2}-\d{2}/.test(r.payload.examDate || "") ? r.payload.examDate : null),
+    "tanggal-lama": (r) => (/^\d{4}-\d{2}-\d{2}/.test(r.payload.examDate || "") ? r.payload.examDate : null),
+    "ipk": (r) => (r.computed && Number.isFinite(r.computed.ipk) ? r.computed.ipk : null),
+    "nilai": (r) => (r.computed && Number.isFinite(r.computed.thesisScore) ? r.computed.thesisScore : null),
+  }[mode];
+  const dir = mode === "nama-az" || mode === "tanggal-lama" ? 1 : -1;
+  return list.map((r, i) => ({ r, i, k: keyOf(r) })).sort((a, b) => {
+    if (a.k == null && b.k == null) return a.i - b.i;
+    if (a.k == null) return 1;
+    if (b.k == null) return -1;
+    const cmp = typeof a.k === "string" ? a.k.localeCompare(b.k, "id", { sensitivity: "base" }) : a.k - b.k;
+    return cmp !== 0 ? dir * cmp : a.i - b.i;
+  }).map((x) => x.r);
+}
+function detailSettings(r) {
+  // recapText membaca bobot Komprehensif dari settings; ganti daftar
+  // komponennya dengan yang tersimpan di potret agar teks salinan sesuai
+  // keadaan saat rekap disimpan, bukan Pengaturan hari ini.
+  const ex = ((r.computed && r.computed.examiners) || []).find((e) => e.lines && e.lines.length);
+  if (!ex) return S;
+  return { ...S, components: ex.lines.map((l) => ({ name: l.component, weight: l.weight })) };
+}
+function detailSheet(r) {
+  if (!r) return "";
+  const p = r.payload || {}, c = r.computed || {};
+  const d = S.scoreDecimals;
+  const credits = p.thesisCredits != null ? p.thesisCredits : S.thesisCredits;
+  const meta = [];
+  if (p.nim) meta.push(esc(p.nim));
+  if (p.studyProgram) meta.push(esc(p.studyProgram));
+  if (p.semester != null) meta.push(`Semester ${esc(KM.semesterLabel(p.semester))}${p.semesterParity ? " " + (p.semesterParity === "ganjil" ? "Ganjil" : "Genap") : ""}`);
+  if (p.academicYear) meta.push(`TA. ${esc(p.academicYear)}`);
+  const chips = [];
+  if (p.statusManual) chips.push(`<span class="chip">Status Kelulusan: ${esc(p.statusManual)}</span>`);
+  if (p.yudisium) chips.push(`<span class="chip">Predikat: ${esc(p.yudisium)}</span>`);
+  const execRows = [];
+  if (p.examDate) execRows.push(["Hari, tanggal", KM.formatTanggal(p.examDate)]);
+  if (p.examTime) execRows.push(["Jam", p.examTime]);
+  if (p.place) execRows.push(["Tempat", p.place]);
+  const exByRole = {};
+  (c.examiners || []).forEach((e) => { exByRole[e.role] = e; });
+  const payloadName = (role) => ((p.examiners || []).find((e) => e.role === role) || {}).name || "";
+  const scorerName = (role) => (exByRole[role] && exByRole[role].name) || payloadName(role);
+  const teamRows = [
+    ["Ketua Penguji", (p.team && p.team.ketua) || scorerName("Ketua Sidang"), exByRole["Ketua Sidang"]],
+    ["Sekretaris", (p.team && p.team.sekretaris) || "", null],
+    ["Penguji I", scorerName("Penguji I"), exByRole["Penguji I"]],
+    ["Penguji II", scorerName("Penguji II"), exByRole["Penguji II"]],
+    ["Pembimbing I", scorerName("Pembimbing I"), exByRole["Pembimbing I"]],
+    ["Pembimbing II", scorerName("Pembimbing II"), exByRole["Pembimbing II"]],
+    ["Pelaksana", (p.team && p.team.pelaksana) || "", null],
+  ];
+  let compWeight = null;
+  for (const e of c.examiners || []) {
+    const l = (e.lines || []).find((x) => String(x.component).trim().toLowerCase() === "komprehensif");
+    if (l) { compWeight = l.weight; break; }
+  }
+  const scoreBlocks = (c.examiners || []).map((e) => {
+    const head = `<div class="detail-score-head"><span><strong>${esc(e.role)}</strong>${e.name ? ` <span class="dim">(${esc(e.name)})</span>` : ""}</span>${e.present ? `<strong class="tnum">${KM.fmt(e.total, d)}</strong>` : `<span class="pres-badge off">Tidak hadir</span>`}</div>`;
+    let sub;
+    if (!e.present) sub = `<p class="dim small detail-sub">Tidak hadir — tidak ikut rata-rata.</p>`;
+    else if (e.directTotal != null) sub = `<p class="dim small detail-sub">Jumlah langsung (total blangko).</p>`;
+    else sub = `<p class="dim small detail-sub tnum">${(e.lines || []).map((l) => `${esc(l.component)} ${KM.fmtTrim(l.score)} × ${KM.fmtTrim(l.weight)}% = ${KM.fmtTrim(l.result)}`).join(" · ")}</p>`;
+    return `<div class="detail-score">${head}${sub}</div>`;
+  }).join("");
+  const row = (l, v) => `<tr><td class="dim">${esc(l)}</td><td class="tnum" style="text-align:right"><strong>${esc(v)}</strong></td></tr>`;
+  const sug = c.yudisiumSuggestion && c.yudisiumSuggestion.suggested ? c.yudisiumSuggestion.suggested : "";
+  const savedAt = r.savedAt && !Number.isNaN(new Date(r.savedAt).getTime()) ? new Date(r.savedAt).toLocaleString("id-ID") : "";
+  return `<div class="sheet-backdrop" id="detail-backdrop">
+  <div class="sheet" id="detail-sheet" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="sheet-head"><div>
+      <h2 class="sheet-name" id="detail-title">${esc(p.studentName || "(tanpa nama)")}</h2>
+      ${meta.length ? `<div class="dim small" style="margin-top:2px">${meta.join(" · ")}</div>` : ""}
+      ${chips.length ? `<div class="row" style="margin-top:8px">${chips.join("")}</div>` : ""}
+    </div><button type="button" class="btn small" id="detail-close" aria-label="Tutup detail">Tutup</button></div>
+    ${p.thesisTitle ? `<h3>Judul skripsi</h3><p style="margin:0">${esc(p.thesisTitle)}</p>` : ""}
+    ${execRows.length ? `<h3>Pelaksanaan</h3><table class="tbl">${execRows.map(([l, v]) => `<tr><td class="dim" style="width:130px">${esc(l)}</td><td>${esc(v)}</td></tr>`).join("")}</table>` : ""}
+    <h3>Tim Penguji</h3>
+    <table class="tbl">${teamRows.map(([role, name, ex]) => `<tr><td class="dim" style="width:130px">${esc(role)}</td><td>${name ? esc(name) : `<span class="dim">—</span>`}${ex ? ` <span class="pres-badge ${ex.present ? "on" : "off"}">${ex.present ? "Hadir" : "Tidak hadir"}</span>` : ""}</td></tr>`).join("")}</table>
+    <h3>Nilai per penguji</h3>
+    ${p.comprehensiveScore != null ? `<p class="dim small" style="margin:0 0 4px">Nilai Komprehensif (sama untuk semua penguji): <strong class="tnum">${KM.fmtTrim(p.comprehensiveScore)}${compWeight != null ? ` × ${KM.fmtTrim(compWeight)}% = ${KM.fmtTrim((p.comprehensiveScore * compWeight) / 100)}` : ""}</strong></p>` : ""}
+    ${scoreBlocks}
+    <h3>Hasil akhir</h3>
+    <table class="tbl">
+      ${row(`Jumlah nilai ${c.presentCount != null ? c.presentCount : "—"} penguji hadir`, KM.fmt(c.totalSum, d))}
+      ${row(`Nilai skripsi (rata-rata ${KM.fmt(c.totalSum, d)} ÷ ${c.presentCount != null ? c.presentCount : "—"})`, `${KM.fmt(c.thesisScore, d)}${c.letter ? ` — huruf ${c.letter}, mutu ${KM.fmtTrim(c.mutu)}` : ""}`)}
+      ${row(`Bobot nilai skripsi (${KM.fmtTrim(c.mutu)} × ${KM.fmtTrim(credits)} SKS)`, KM.fmtTrim(c.thesisWeight))}
+      ${row(`Nilai Teori Akhir (JNTS ${KM.fmtTrim(p.jnts)} + Bobot ${KM.fmtTrim(c.thesisWeight)})`, KM.fmtTrim(c.finalTheory))}
+      ${row(`SKS akhir (JSKSS ${KM.fmtTrim(p.jskss)} + SKS tugas akhir ${KM.fmtTrim(credits)})`, KM.fmtTrim(c.finalCredits))}
+      ${row("IPK akhir", KM.fmt(c.ipk, S.ipkDecimals))}
+      ${row("Predikat yudisium akhir", p.yudisium || "— belum ditetapkan —")}
+      ${row("Status kelulusan", p.statusManual || "— belum dipilih —")}
+    </table>
+    ${sug && sug !== p.yudisium ? `<p class="dim small" style="margin:8px 0 0">Saran predikat saat disimpan: ${esc(sug)}.${p.yudisiumOverrideReason ? ` Alasan predikat akhir berbeda dari saran: ${esc(p.yudisiumOverrideReason)}` : ""}</p>` : ""}
+    <p class="dim small" style="margin:12px 0 0">Detail ini potret persis saat rekap disimpan${savedAt ? ` (${esc(savedAt)})` : ""} — mengubah aturan di Pengaturan tidak mengubahnya.</p>
+    <div class="sheet-foot">
+      <button type="button" class="btn" id="detail-copy">Salin ringkasan</button>
+      <button type="button" class="btn primary" id="detail-open">Buka di Kalkulator</button>
+      <button type="button" class="btn" id="detail-close-foot">Tutup</button>
+    </div>
+    <div id="detail-copybox"></div>
+  </div></div>`;
+}
+function openDetail(id) {
+  detailId = id;
+  render();
+  const closeBtn = document.getElementById("detail-close");
+  if (closeBtn) closeBtn.focus();
+}
+function closeDetail() {
+  const id = detailId;
+  detailId = null;
+  render();
+  if (id) {
+    const b = $app.querySelector(`[data-detail="${attrEsc(id)}"]`);
+    if (b) b.focus();
+  }
+}
+function bindDetailKeys() {
+  if (detailKeyBound) return; detailKeyBound = true;
+  document.addEventListener("keydown", (ev) => {
+    if (!detailId || view !== "riwayat") return;
+    if (ev.key === "Escape") { ev.preventDefault(); closeDetail(); return; }
+    if (ev.key !== "Tab") return;
+    // Jebak Tab di dalam lembar selama detail terbuka.
+    const sheet = document.getElementById("detail-sheet");
+    if (!sheet) return;
+    const focusables = [...sheet.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])")];
+    if (!focusables.length) return;
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (!sheet.contains(document.activeElement)) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); }
+    else if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+  });
+}
 function renderRiwayat() {
+  bindDetailKeys();
   const q = riwayatQuery.toLowerCase();
-  const list = recaps.filter((r) => !q || `${r.payload.studentName} ${r.payload.nim} ${r.payload.studyProgram}`.toLowerCase().includes(q));
+  const list = sortRecaps(recaps.filter((r) => !q || `${r.payload.studentName} ${r.payload.nim} ${r.payload.studyProgram}`.toLowerCase().includes(q)));
+  const detailRecap = detailId ? recaps.find((r) => r.id === detailId) : null;
+  if (detailId && !detailRecap) detailId = null;
   $app.innerHTML = `<h1>Riwayat rekap</h1>
   <p class="dim">Rekap tersimpan lokal di browser ini saja — tidak tercampur dengan pengguna lain. Hasil tersimpan adalah potret hitungan saat disimpan; mengubah aturan di Pengaturan tidak mengubah rekap lama.</p>
   ${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ""}${error ? `<p class="warn err" role="alert">${esc(error)}</p>` : ""}
-  <div style="max-width:420px;margin-top:10px">${inp("rq", riwayatQuery, 'placeholder="Cari nama, NIM, atau prodi"')}</div>
-  ${list.length === 0 ? `<p class="dim" style="margin-top:16px">${recaps.length ? "Tidak ada rekap yang cocok dengan pencarian." : "Belum ada rekap tersimpan. Hitung di tab Kalkulator lalu ketuk Simpan rekap."}</p>` : list.map((r) => `
-  <div class="list-item"><div><strong>${esc(r.payload.studentName || "(tanpa nama)")}</strong> <span class="dim">· ${esc(r.payload.nim || "")}</span>
-    <div class="dim small">${esc(r.payload.studyProgram || "")}${r.payload.semester != null ? ` · Semester ${esc(KM.semesterLabel(r.payload.semester))}` : ""}${r.payload.examDate ? ` · ${esc(KM.formatTanggal(r.payload.examDate))}` : ""} · ${r.computed.presentCount} dari ${r.computed.examinerCount} penguji hadir</div>
-    <div class="tnum">Nilai skripsi <strong>${KM.fmt(r.computed.thesisScore, S.scoreDecimals)} (${esc(r.computed.letter || "—")})</strong> · Bobot ${KM.fmtTrim(r.computed.thesisWeight)} · IPK <strong>${KM.fmt(r.computed.ipk, S.ipkDecimals)}</strong>${r.payload.yudisium ? ` · Yudisium ${esc(r.payload.yudisium)}` : ""}${r.payload.statusManual ? ` · Status ${esc(r.payload.statusManual)}` : ""}</div></div>
-  <div class="row"><button type="button" class="btn small" data-open="${esc(r.id)}">Buka</button><button type="button" class="btn small danger" data-del="${esc(r.id)}">Hapus</button></div></div>`).join("")}`;
+  <div class="row" style="margin-top:10px;align-items:flex-end">
+    <div style="flex:1;min-width:200px;max-width:420px">${inp("rq", riwayatQuery, 'placeholder="Cari nama, NIM, atau prodi"')}</div>
+    <div><label class="lbl" for="riwayat-sort">Urutkan:</label><select class="inp" id="riwayat-sort">${RIWAYAT_SORT_OPTIONS.map(([v, label]) => `<option value="${v}" ${riwayatSortMode() === v ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+  </div>
+  ${list.length === 0 ? `<p class="dim" style="margin-top:16px">${recaps.length ? "Tidak ada rekap yang cocok dengan pencarian." : "Belum ada rekap tersimpan. Hitung di tab Kalkulator lalu ketuk Simpan rekap."}</p>` : list.map((r) => {
+    const sub = [r.payload.nim, r.payload.studyProgram].filter(Boolean).map(esc).join(" · ");
+    return `
+  <div class="list-item"><div><strong>${esc(r.payload.studentName || "(tanpa nama)")}</strong>
+    ${sub ? `<div class="dim small">${sub}</div>` : ""}
+    <div class="tnum">Nilai skripsi <strong>${KM.fmt(r.computed.thesisScore, S.scoreDecimals)} (${esc(r.computed.letter || "—")})</strong> · IPK <strong>${KM.fmt(r.computed.ipk, S.ipkDecimals)}</strong></div></div>
+  <div class="row"><button type="button" class="btn small" data-detail="${esc(r.id)}" aria-haspopup="dialog">Lihat detail</button><button type="button" class="btn small" data-open="${esc(r.id)}">Buka</button><button type="button" class="btn small danger" data-del="${esc(r.id)}">Hapus</button></div></div>`;
+  }).join("")}
+  ${detailRecap ? detailSheet(detailRecap) : ""}`;
   const rq = document.getElementById("rq");
   rq.addEventListener("change", () => { riwayatQuery = rq.value; render(); });
-  $app.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
-    const r = recaps.find((x) => x.id === b.dataset.open); if (!r) return;
+  const sortSel = document.getElementById("riwayat-sort");
+  sortSel.addEventListener("change", async () => {
+    S.riwayatSort = sortSel.value;
+    // Simpan langsung seperti handler simpan-nama: form Pengaturan tidak
+    // tampil di Riwayat, jadi captureSettings/persistSettings tidak dipakai
+    // agar pengaturan lain tidak tertimpa dan tidak muncul notice Pengaturan.
+    // Di ekstensi utama pilihan ini ikut tersinkron ke Sheet bersama
+    // pengaturan lain; di rekan/PWA tersimpan lokal.
+    await KMStore.saveSettings(S);
+    render();
+  });
+  const openRecap = (r) => {
+    detailId = null;
     F = payloadToForm(JSON.parse(JSON.stringify(r.payload))); editingId = r.id; view = "kalkulator"; notice = "Rekap dibuka. Ubah bila perlu, lalu Simpan rekap."; error = ""; render();
+  };
+  $app.querySelectorAll("[data-detail]").forEach((b) => b.addEventListener("click", () => openDetail(b.dataset.detail)));
+  $app.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
+    const r = recaps.find((x) => x.id === b.dataset.open); if (r) openRecap(r);
   }));
   $app.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async (ev) => {
     if (ev.target.dataset.armed !== "1") { ev.target.dataset.armed = "1"; ev.target.textContent = "Ketuk lagi untuk menghapus"; return; }
     recaps = recaps.filter((x) => x.id !== b.dataset.del);
+    if (detailId === b.dataset.del) detailId = null;
     await KMStore.saveRecaps(recaps); notice = "Rekap dihapus."; render();
   }));
+  const backdrop = document.getElementById("detail-backdrop");
+  if (backdrop) {
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) closeDetail(); });
+    document.getElementById("detail-close").addEventListener("click", closeDetail);
+    document.getElementById("detail-close-foot").addEventListener("click", closeDetail);
+    document.getElementById("detail-open").addEventListener("click", () => {
+      const r = recaps.find((x) => x.id === detailId); if (r) openRecap(r);
+    });
+    document.getElementById("detail-copy").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      let copied = false;
+      await withBusy(btn, "Menyalin…", async () => {
+        const r = recaps.find((x) => x.id === detailId); if (!r) return;
+        const text = KM.recapText(r.payload, r.computed, detailSettings(r));
+        try { await navigator.clipboard.writeText(text); copied = true; showToast("Ringkasan tersalin"); }
+        catch {
+          const box = document.getElementById("detail-copybox");
+          if (box) {
+            box.innerHTML = `<div style="margin-top:12px"><label class="lbl">Ringkasan rekap (salin manual)</label><textarea class="inp copybox" rows="10" readonly>${esc(text)}</textarea></div>`;
+            const ta = box.querySelector("textarea"); if (ta) { ta.focus(); ta.select(); }
+          }
+          showToast("Ringkasan siap disalin manual");
+        }
+      });
+      // withBusy menonaktifkan tombol sesaat sehingga fokusnya lepas;
+      // kembalikan ke tombol salin bila lembar masih terbuka.
+      if (copied && detailId) { const b = document.getElementById("detail-copy"); if (b) b.focus(); }
+    });
+  }
 }
 // ---- render: Pengaturan ----
 function nameManager(title, listKey, noun) {
@@ -797,6 +1016,7 @@ function restoreFocus(saved) {
 // ---- utama ----
 function render() {
   const savedFocus = captureFocus();
+  if (view !== "riwayat") detailId = null;
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
   const onKalk = view === "kalkulator";
   document.body.classList.toggle("has-jumpnav", onKalk);

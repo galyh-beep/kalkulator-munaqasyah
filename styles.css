@@ -129,3 +129,18 @@ input.inp.combo-input{padding-right:42px}
 body.theme-neu .combo-list{background:var(--surface);border-color:transparent;box-shadow:var(--neu-out)}
 body.theme-neu .combo-arrow:hover{background:var(--surface);box-shadow:var(--neu-out-sm)}
 body.theme-neu .combo-opt:hover,body.theme-neu .combo-opt.hi{background:var(--alt);box-shadow:var(--neu-in)}
+/* Lembar detail riwayat: overlay melayang di atas daftar (di bawah toast
+   agar umpan balik salin tetap terlihat), bisa digulir bila isinya panjang. */
+.sheet-backdrop{position:fixed;inset:0;z-index:45;background:rgba(28,36,52,.45);display:flex;align-items:center;justify-content:center;padding:14px}
+.sheet{background:var(--surface);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);box-shadow:0 18px 48px rgba(28,36,52,.28);width:100%;max-width:640px;max-height:calc(100dvh - 28px);overflow-y:auto;padding:16px}
+.sheet-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.sheet-name{margin:0;font-size:22px}
+.chip{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:999px;background:var(--alt);color:var(--accent);padding:3px 10px;font-size:12px;font-weight:700;line-height:1.3}
+.detail-score{border-top:1px solid var(--border);padding:8px 0}
+.detail-score-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.detail-sub{margin:3px 0 0}
+.sheet-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+body.theme-neu .sheet-backdrop{background:rgba(29,39,56,.42)}
+body.theme-neu .sheet{background:var(--surface);border-color:transparent;box-shadow:var(--neu-out)}
+body.theme-neu .chip{border-color:transparent;box-shadow:var(--neu-in)}
+body.theme-neu .detail-score{border-top-color:rgba(145,160,184,.3)}

@@ -21,6 +21,10 @@ const KM = (() => {
   // Pilihan Status Kelulusan bawaan. "Lainnya" bukan isi daftar ini — itu
   // pilihan tetap di dropdown yang membuka isian tulis sendiri.
   const DEFAULT_GRADUATION_STATUSES = ["Lulus", "Tidak Lulus", "Lulus dengan Perbaikan", "Ujian diulang karena tidak memenuhi syarat"];
+  // Pilihan urutan daftar Riwayat. "terbaru" adalah urutan simpan yang
+  // sudah dikenal (rekap baru di atas); pilihan pengguna diingat di
+  // settings.riwayatSort.
+  const RIWAYAT_SORTS = ["terbaru", "terlama", "nama-az", "nama-za", "tanggal-baru", "tanggal-lama", "ipk", "nilai"];
   const DEFAULT_SETTINGS = {
     components: [
       { name: "Isi", weight: 35 },
@@ -53,6 +57,7 @@ const KM = (() => {
     lecturers: DEFAULT_LECTURERS.slice(),
     tendikList: DEFAULT_TENDIK.slice(),
     graduationStatuses: DEFAULT_GRADUATION_STATUSES.slice(),
+    riwayatSort: "terbaru",
   };
   const EXAMINER_ROLES = ["Ketua Sidang", "Penguji I", "Penguji II", "Pembimbing I", "Pembimbing II"];
   const SEMESTER_PRESETS = [7, 8, 9, 10, 11, 12, 13, 14];
@@ -263,8 +268,11 @@ const KM = (() => {
     // selalu berupa daftar teks tidak kosong, kalau tidak pakai bawaan.
     const gs = Array.isArray(out.graduationStatuses) ? out.graduationStatuses.map((x) => String(x == null ? "" : x).trim()).filter(Boolean) : [];
     out.graduationStatuses = gs.length ? gs : base.graduationStatuses.slice();
+    // Pilihan sortir Riwayat dari penyimpanan lama bisa belum ada / tidak
+    // dikenal: kembalikan ke bawaan "terbaru" (urutan simpan sekarang).
+    out.riwayatSort = RIWAYAT_SORTS.includes(out.riwayatSort) ? out.riwayatSort : "terbaru";
     return out;
   }
-  return { DEFAULT_SETTINGS, DEFAULT_LECTURERS, DEFAULT_TENDIK, DEFAULT_GRADUATION_STATUSES, EXAMINER_ROLES, SEMESTER_PRESETS, EMPTY_YUDISIUM_CHECK, roundTo, parseNum, fmt, fmtTrim, rawNote, toRoman, semesterLabel, currentAcademicYear, academicYearOptions, comprehensiveIndex, findBand, computeYudisium, computeRecap, emptyPayload, examplePayload, formatTanggal, recapText, mergeSettings };
+  return { DEFAULT_SETTINGS, DEFAULT_LECTURERS, DEFAULT_TENDIK, DEFAULT_GRADUATION_STATUSES, EXAMINER_ROLES, SEMESTER_PRESETS, EMPTY_YUDISIUM_CHECK, roundTo, parseNum, fmt, fmtTrim, rawNote, toRoman, semesterLabel, currentAcademicYear, academicYearOptions, comprehensiveIndex, findBand, computeYudisium, computeRecap, emptyPayload, examplePayload, formatTanggal, recapText, mergeSettings, RIWAYAT_SORTS };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KM;
