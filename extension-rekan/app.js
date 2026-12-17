@@ -726,8 +726,62 @@ function bindPengaturan() {
     catch (e) { error = "Berkas cadangan tidak terbaca."; render(); showToast("Berkas cadangan tidak terbaca."); }
   }));
 }
+// ---- preservasi fokus melintasi render ----
+// render() mengganti seluruh isi #app. Tanpa penjagaan ini, elemen yang baru
+// saja menerima fokus (tujuan Tab/klik/ketuk dari kolom yang isinya berubah)
+// ikut terhapus saat handler 'change' menggambar ulang, fokus jatuh ke body,
+// dan Tab berikutnya mulai lagi dari paling atas. Jadi: catat elemen aktif di
+// dalam #app sebelum render, lalu fokuskan kembali padanannya sesudahnya.
+// Elemen di luar #app (tab, jumpnav, FAB) tidak disentuh; bila padanannya
+// tidak ada di render baru (mis. pindah tampilan), tidak ada yang difokuskan.
+const cssEsc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/[^a-zA-Z0-9_-]/g, "\\$&"));
+const attrEsc = (v) => String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+function focusKeyOf(el) {
+  if (el.id) return { selector: "#" + cssEsc(el.id), index: 0 };
+  let selector = el.tagName.toLowerCase();
+  // Kolom nilai blangko dan tombol tanpa id dibedakan lewat atribut data-*
+  // (data-score="i:j", data-pres-top + data-v, data-save-name + data-list, dst).
+  const dataAttrs = [...el.attributes].filter((a) => a.name.startsWith("data-")).sort((x, y) => (x.name < y.name ? -1 : 1));
+  dataAttrs.forEach((a) => { selector += `[${a.name}="${attrEsc(a.value)}"]`; });
+  const name = el.getAttribute("name");
+  if (name) {
+    selector += `[name="${attrEsc(name)}"]`;
+    const val = el.getAttribute("value");
+    if (val != null) selector += `[value="${attrEsc(val)}"]`;
+  }
+  if (!dataAttrs.length && !name) {
+    // Elemen tanpa id/data-*/name (mis. summary): kelas stabil + urutan.
+    const cls = [...el.classList].filter((c) => !["on", "open", "hi", "active", "busy"].includes(c));
+    if (cls.length) selector += "." + cls.map(cssEsc).join(".");
+  }
+  // Urutan di antara padanan yang sama membedakan kunci yang kembar
+  // (mis. dua tombol simpan nama yang sama dari kolom berbeda).
+  return { selector, index: [...$app.querySelectorAll(selector)].indexOf(el) };
+}
+function captureFocus() {
+  const el = document.activeElement;
+  if (!el || el === document.body || !$app.contains(el)) return null;
+  const saved = { ...focusKeyOf(el), selStart: null, selEnd: null, selDir: null };
+  try {
+    if (typeof el.selectionStart === "number") { saved.selStart = el.selectionStart; saved.selEnd = el.selectionEnd; saved.selDir = el.selectionDirection; }
+  } catch { /* tipe input tertentu (number/date) melempar saat dibaca */ }
+  return saved;
+}
+function restoreFocus(saved) {
+  if (!saved) return;
+  const el = $app.querySelectorAll(saved.selector)[saved.index];
+  if (!el || el.disabled) return;
+  try { el.focus({ preventScroll: true }); } catch { el.focus(); }
+  if (saved.selStart != null) {
+    try {
+      const len = String(el.value == null ? "" : el.value).length;
+      el.setSelectionRange(Math.min(saved.selStart, len), Math.min(saved.selEnd, len), saved.selDir || undefined);
+    } catch { /* seleksi tidak didukung tipe ini; fokusnya saja cukup */ }
+  }
+}
 // ---- utama ----
 function render() {
+  const savedFocus = captureFocus();
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === view));
   const onKalk = view === "kalkulator";
   document.body.classList.toggle("has-jumpnav", onKalk);
@@ -737,6 +791,7 @@ function render() {
   else if (view === "riwayat") renderRiwayat();
   else renderPengaturan();
   updateJumpNav();
+  restoreFocus(savedFocus);
 }
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { if (view === "kalkulator" && t.dataset.view !== "kalkulator") { try { captureForm(); } catch {} } view = t.dataset.view; notice = ""; error = ""; render(); }));
 document.getElementById("btn-fullpage").addEventListener("click", () => {
